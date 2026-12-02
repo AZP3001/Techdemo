@@ -68,14 +68,20 @@ export function studioEnv(renderer) {
 // Contact: { id, type, nx, ny (0..1 in el), down, pressure (0..1), size (px radius, touch only), run, ui (started on a control) }
 // run changes whenever a contact reappears after a pause (a pen lifted out of range and put down elsewhere):
 // anything that joins positions into a stroke must not join across runs.
-export function trackPointers(el, { down, up } = {}) {
+export function trackPointers(el, { down, up, detent = 36 } = {}) {
   const contacts = new Map();
   let penActive = false; // pointerdown fires before touchstart; skip the touch twin of a pen
   const put = (id, x, y, props) => {
     const r = el.getBoundingClientRect(), now = performance.now();
-    const c = contacts.get(id) || { id, run: 0 };
+    const c = contacts.get(id) || { id, run: 0, trav: 0 };
     if (!c.t || now - c.t > 250) c.run++;
     c.t = now;
+    if (props.down && (props.type === 'touch' || props.type === 'pen') && c.px !== undefined && scrollY === c.sy) {
+      c.trav += Math.hypot(x - c.px, y - c.py);
+      if (detent && c.trav > detent) { c.trav = 0; tap(0.12); }
+    }
+    if (!props.down || c.px === undefined) c.sy = scrollY; // a drag that scrolls the page is scrolling, not a gesture to tick
+    c.px = x; c.py = y;
     Object.assign(c, { nx: (x - r.left) / r.width, ny: (y - r.top) / r.height }, props);
     contacts.set(id, c);
     return c;
@@ -115,6 +121,7 @@ export function trackPointers(el, { down, up } = {}) {
         if (c) { contacts.delete(id); c.down = false; up?.(c); }
         continue;
       }
+      if (e.type === 'touchstart') contacts.delete(id); // a fresh finger starts a fresh drag
       const c = put(id, t.clientX, t.clientY, {
         type: 'touch', down: true, ui: !!t.target.closest?.(CONTROLS),
         pressure: t.force > 0 ? t.force : 0.5,
@@ -142,6 +149,17 @@ export function askTilt() {
   if (asked) return;
   asked = true;
   if (typeof window.DeviceOrientationEvent?.requestPermission === 'function') DeviceOrientationEvent.requestPermission().catch(() => {});
+}
+
+// Phone haptics (Android, Vibration API). Short pulses read as crisp clicks on modern linear motors; strength makes
+// them longer, and heavy hits get a second, softer pulse like an aftershock. One click is let finish before the next.
+let lastTap = 0;
+export function tap(strength = 0.3) {
+  if (!prefs.haptics || !navigator.vibrate) return;
+  const now = performance.now(), s = clamp(strength, 0, 1);
+  if (now - lastTap < 30 && s < 0.7) return;
+  lastTap = now;
+  navigator.vibrate(s > 0.7 ? [Math.round(22 + s * 18), 45, 12] : Math.round(12 + s * 26));
 }
 
 export const firstContact = contacts => {

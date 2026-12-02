@@ -1,6 +1,6 @@
 // Gamepad: the left stick drives a virtual cursor that fires real PointerEvents (pointerType "gamepad"),
 // so every demo understands the controller without extra code. Stages read the right stick and triggers directly.
-import { clamp, reduced, prefs } from './common.js';
+import { clamp, reduced, prefs, tap } from './common.js';
 
 export const pad = { connected: false, rx: 0, ry: 0, lt: 0, rt: 0, orbit: null, gp: null, x: 0, y: 0, a: false, hits: [] };
 
@@ -30,22 +30,12 @@ export function rumble(strength, duration = 70, trigger = 0) {
   act.playEffect(kind, fx).catch(() => {});
 }
 
-// One haptic call for every input. Controller: rumble. Android: vibration scaled by strength. iPhone has no
-// Vibration API, but toggling a native switch gives the system's own tap (iOS 18+); it only fires inside a gesture.
-let iosSwitch = null;
+// One haptic call for every input: controller rumble, or a crisp pulse on Android phones.
 export function haptic(strength, type, ms = 40) {
   if (!prefs.haptics) return;
   if (type === 'gamepad') return rumble(strength, ms);
   if (type !== 'touch' && type !== 'pen') return;
-  if (navigator.vibrate) return navigator.vibrate(Math.round(4 + clamp(strength, 0, 1) * ms));
-  if (!iosSwitch) {
-    iosSwitch = document.createElement('label');
-    iosSwitch.setAttribute('aria-hidden', 'true');
-    iosSwitch.style.cssText = 'position:fixed;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none';
-    iosSwitch.innerHTML = '<input type="checkbox" switch tabindex="-1">';
-    document.body.append(iosSwitch);
-  }
-  iosSwitch.click();
+  tap(strength);
 }
 
 export const current = () => sections.find(s => s.getBoundingClientRect().bottom > innerHeight * 0.5);

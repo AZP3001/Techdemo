@@ -284,7 +284,7 @@ export function pool(section) {
         haptic(0.2 + c.pressure * 0.3, c.type, 30);
       } else mode = pad_ ? null : 'orbit'; // the right stick orbits for controllers
     },
-    up: c => { if (c.id === owner) { owner = null; mode = null; grabbed = null; } },
+    up: c => { if (c.id === owner) { if (grabbed) haptic(0.2, c.type, 30); owner = null; mode = null; grabbed = null; } }, // let go
   });
   // touches that land on a ball keep the page from scrolling, so balls can be dragged anywhere
   canvas.addEventListener('touchstart', e => {

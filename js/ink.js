@@ -3,7 +3,7 @@
 // Plus a live readout of pointer and gamepad state.
 import * as THREE from 'three';
 import { pad } from './pad.js';
-import { clamp, makeRenderer, fit } from './common.js';
+import { clamp, makeRenderer, fit, tap } from './common.js';
 
 const deg = Math.PI / 180, LEVELS = 8;
 
@@ -141,7 +141,8 @@ export function ink(section) {
     // clear glass for pens and mice; each finger pours its own tinted glass
     const color = e.pointerType === 'touch' ? `oklch(0.66 0.16 ${(fingers * 67 + 230) % 360})` : e.pointerType === 'gamepad' ? '#4f6ef0' : null;
     const p = nib(e);
-    strokes.set(e.pointerId, { color, p });
+    strokes.set(e.pointerId, { color, p, trav: 0 });
+    if (e.pointerType !== 'mouse') tap(0.25 + e.pressure * 0.3); // the nib touching down
     segment(strokes.get(e.pointerId), p, p);
     last = e; changed = true;
   });
@@ -151,7 +152,12 @@ export function ink(section) {
     const evs = list.length ? list : [e];
     samples += evs.length;
     const s = strokes.get(e.pointerId);
-    if (s) for (const ev of evs) { const p = nib(ev, s.p); segment(s, s.p, p); s.p = p; }
+    if (s) for (const ev of evs) {
+      const p = nib(ev, s.p);
+      s.trav += Math.hypot(p.x - s.p.x, p.y - s.p.y);
+      if (s.trav > 26 && e.pointerType !== 'mouse') { s.trav = 0; tap(0.06 + ev.pressure * 0.25); } // grain of the paper, firmer as you press
+      segment(s, s.p, p); s.p = p;
+    }
     // hover preview of the nib (mouse and hovering pens)
     if (e.pointerType !== 'touch') {
       const p = s?.p || nib(e.pointerType === 'pen' ? { ...pick(e), pressure: 0.35 } : e);

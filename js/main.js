@@ -1,6 +1,6 @@
 // One render loop for the whole page, locked to 60 fps: stages start when they come near the viewport, only
 // visible ones draw, and resolution drops if frames run long.
-import { quality, prefs, setPref } from './common.js';
+import { quality, prefs, setPref, tap } from './common.js';
 import { pollPad, haptic, current, toggleFullscreen } from './pad.js';
 import { liquidGlass, droplet } from './liquidglass.js';
 import { prism } from './prism.js';
@@ -104,3 +104,7 @@ addEventListener('keydown', e => {
   else return;
   e.preventDefault();
 });
+
+// Every control answers with a click; sliders tick once per step, like detents
+addEventListener('click', e => { if (e.target.closest?.('a, button, label, summary, input:not([type=range])')) tap(0.3); }, true);
+addEventListener('input', e => { if (e.target.type === 'range') tap(0.1); }, true);
