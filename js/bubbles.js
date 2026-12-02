@@ -1,8 +1,8 @@
 // 03 Bubbles — soap films: thin-film interference colours that swirl as the film drains. Pop them, blow new ones,
 // push them around with the air your pointer drags along, and tilt your phone to make them rise sideways.
 import * as THREE from 'three';
-import { makeRenderer, fit, trackPointers, firstContact, reduced, damp, clamp, tilt, askTilt } from './common.js';
-import { pad, haptic } from './pad.js';
+import { makeRenderer, fit, trackPointers, firstContact, reduced, damp, clamp, tilt, askTilt, effect, SURFACES } from './common.js';
+import { pad } from './pad.js';
 
 const SPRAY = 480;
 
@@ -111,7 +111,7 @@ export function bubbles(section) {
       sv.set([v3.x * s + b.vx, v3.y * s + b.vy, v3.z * s], i * 3);
       sl[i] = 1;
     }
-    haptic(0.15 + b.r * 0.6, by, 45); // bigger films pop harder
+    effect('pop', 0.2 + b.r * 0.9, by); // bigger films pop harder
   }
 
   // Input: tap a film to pop it, tap the air to blow a new one; dragging through films pops them
@@ -130,14 +130,14 @@ export function bubbles(section) {
     return best;
   };
   const contacts = trackPointers(section, { // air: barely there
-    grit: 0.1,
+    surface: SURFACES.air,
     down: c => {
       const b = hitTest(c);
       if (b) return pop(b, c.type);
       ray.ray.intersectPlane(plane, P);
       const spare = B.find(o => o.pop >= 0) || B.reduce((a, o) => (o.y > a.y ? o : a)); // reuse a popped or the highest film
       spawn(spare, P.x, P.y, true);
-      haptic(0.18, c.type, 30); // a new film, blown
+      effect('plip', 0.15, c.type); // a new film, blown
     },
     up: askTilt, // iOS asks for motion permission once, from a gesture
   });

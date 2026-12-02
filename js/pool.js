@@ -2,8 +2,8 @@
 // traces its own rays (refracted down into the pool, reflected up to the sky), and the light the ripples focus is
 // projected onto the tiles as real caustics. Grab a ball, drop it in, push it under.
 import * as THREE from 'three';
-import { makeRenderer, fit, trackPointers, firstContact, reduced, damp, clamp, texture } from './common.js';
-import { pad, rumble, haptic } from './pad.js';
+import { makeRenderer, fit, trackPointers, firstContact, reduced, damp, clamp, effect, feel, SURFACES } from './common.js';
+import { pad, rumble } from './pad.js';
 
 const N = innerWidth < 700 ? 192 : 256; // simulation cells across the pool
 const RIM = 0.22;                         // wall height above the water line
@@ -253,7 +253,7 @@ export function pool(section) {
   // Input: grab a ball (drag it, lift it, press harder to push it under), drag water to make waves, drag the deck to orbit
   const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), hit = new THREE.Vector3(), sphere = new THREE.Sphere();
   const water = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), dragPlane = new THREE.Plane(), offset = new THREE.Vector3(), target = new THREE.Vector3();
-  let mode = null, owner = null, grabbed = null, lastX = 0, lastY = 0, lastRun = -1, nDrops = 0, carryY = 0.3, feel = 'mouse';
+  let mode = null, owner = null, grabbed = null, lastX = 0, lastY = 0, lastRun = -1, nDrops = 0, carryY = 0.3, who = 'mouse';
   const aim = (nx, ny) => { ndc.set(nx * 2 - 1, 1 - ny * 2); ray.setFromCamera(ndc, camera); };
   const pick = (assist = 1.15) => { // the controller gets a wider target: a thumbstick is not a mouse
     let best = null, bd = Infinity;
@@ -262,12 +262,12 @@ export function pool(section) {
   };
   const drop = (x, z, radius, strength) => { if (nDrops < 8) drops[nDrops++].set(x, z, radius, strength); };
   const contacts = trackPointers(section, {
-    grit: 0.2,
+    surface: c => (c.id === owner && grabbed ? null : SURFACES.water), // while a ball is held, the ball's drag is what you feel
     down: c => {
       // controller: A grabs (RT alone only pushes a held ball down)
       if (owner !== null || c.ui || (c.type === 'gamepad' && !pad.a)) return;
       aim(c.nx, c.ny);
-      owner = c.id; lastX = c.nx; lastY = c.ny; lastRun = c.run; feel = c.type;
+      owner = c.id; lastX = c.nx; lastY = c.ny; lastRun = c.run; who = c.type;
       const pad_ = c.type === 'gamepad';
       grabbed = pick(pad_ ? 1.9 : 1.15);
       if (grabbed) {
@@ -278,14 +278,14 @@ export function pool(section) {
         ray.ray.intersectPlane(dragPlane, hit);
         offset.copy(grabbed.p).sub(hit);
         if (pad_) offset.set(0, 0, 0);
-        haptic(0.35, c.type, 50);
+        effect('grab', 0.6, c.type);
       } else if (ray.ray.intersectPlane(water, hit) && Math.abs(hit.x) < 1 && Math.abs(hit.z) < 1) {
         mode = 'water';
         drop(hit.x, hit.z, 0.06, -(0.012 + c.pressure * 0.02));
-        haptic(0.2 + c.pressure * 0.3, c.type, 30);
+        effect('plip', 0.3 + c.pressure * 0.5, c.type);
       } else mode = pad_ ? null : 'orbit'; // the right stick orbits for controllers
     },
-    up: c => { if (c.id === owner) { if (grabbed) haptic(0.2, c.type, 30); owner = null; mode = null; grabbed = null; } }, // let go
+    up: c => { if (c.id === owner) { if (grabbed) effect('release', 0.5, c.type); owner = null; mode = null; grabbed = null; } }, // let go
   });
   // touches that land on a ball keep the page from scrolling, so balls can be dragged anywhere
   canvas.addEventListener('touchstart', e => {
@@ -321,9 +321,12 @@ export function pool(section) {
       b.v.y += (-3.2 + (sub * 3.2) / 0.45) * dt;         // floats about 45% under
       b.v.multiplyScalar(Math.exp(-dt * (0.3 + 3.4 * sub)));
       b.p.addScaledVector(b.v, dt);
-      for (const ax of ['x', 'z']) if (Math.abs(b.p[ax]) > 1 - b.r) { b.p[ax] = Math.sign(b.p[ax]) * (1 - b.r); b.v[ax] *= -0.45; }
+      for (const ax of ['x', 'z']) if (Math.abs(b.p[ax]) > 1 - b.r) {
+        if (Math.abs(b.v[ax]) > 0.5) effect('knock', Math.min(1, Math.abs(b.v[ax]) * 0.35), pad.connected ? 'gamepad' : who); // against the tiles
+        b.p[ax] = Math.sign(b.p[ax]) * (1 - b.r); b.v[ax] *= -0.45;
+      }
       if (b.p.y < -1 + b.r) { b.p.y = -1 + b.r; b.v.y *= -0.3; }
-      if (wasAbove && b.p.y <= 0 && b.v.y < -1.2) haptic(Math.min(1, -b.v.y / 4), pad.connected ? 'gamepad' : feel, 90); // splash
+      if (wasAbove && b.p.y <= 0 && b.v.y < -1.2) effect(b.v.y < -3 ? 'thud' : 'splash', Math.min(1, -b.v.y / 4), pad.connected ? 'gamepad' : who); // splash
     }
     for (let i = 0; i < balls.length; i++) for (let j = i + 1; j < balls.length; j++) {
       const a = balls[i], b = balls[j], d = target.copy(b.p).sub(a.p), len = d.length(), min = a.r + b.r;
@@ -336,7 +339,7 @@ export function pool(section) {
       if (rel < 0) {
         if (a !== grabbed) a.v.addScaledVector(d, rel * 0.8);
         if (b !== grabbed) b.v.addScaledVector(d, -rel * 0.8);
-        if (rel < -0.4) haptic(Math.min(0.8, -rel * 0.4), pad.connected ? 'gamepad' : feel, 40); // balls knock together
+        if (rel < -0.4) effect('knock', Math.min(1, -rel * 0.45), pad.connected ? 'gamepad' : who); // balls knock together
       }
     }
   }
@@ -359,7 +362,7 @@ export function pool(section) {
           }
           // you feel the water: a rumble that grows with how fast the ball is dragged through it
           const wet = clamp((grabbed.r - target.y) / (2 * grabbed.r), 0, 1), speed = target.distanceTo(grabbed.p) / Math.max(dt, 1 / 120);
-          if (c.type === 'touch' || c.type === 'pen') texture(speed * 260, 0.15 + wet * 0.7); // the water drags back
+          if (c.type !== 'gamepad') feel('pool', target.distanceTo(grabbed.p) * 260, dt * 1000, wet, wet > 0.05 ? SURFACES.water : SURFACES.glass, c.type); // the water drags back
           if (c.type === 'gamepad') rumble(Math.max(wet * 0.08, wet > 0.05 ? Math.min(0.6, wet * speed * 0.35) : 0), 60, pad.rt * 0.6);
           target.x = clamp(target.x, -1 + grabbed.r, 1 - grabbed.r);
           target.z = clamp(target.z, -1 + grabbed.r, 1 - grabbed.r);

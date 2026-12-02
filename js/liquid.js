@@ -1,7 +1,6 @@
 // 02 Liquid — a wave equation solved on the GPU; the surface refracts (with dispersion) and focuses light.
 import * as THREE from 'three';
-import { makeRenderer, fit, trackPointers, reduced, clamp, CAUSTIC } from './common.js';
-import { haptic } from './pad.js';
+import { makeRenderer, fit, trackPointers, reduced, clamp, effect, SURFACES, CAUSTIC } from './common.js';
 
 const MAX_DROPS = 24;
 const VERT = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
@@ -119,9 +118,9 @@ export function liquid(section) {
   const splash = c => {
     if (c.ui) return;
     addDrop(c.nx, c.ny, clamp(0.025 + c.size / canvas.clientHeight, 0.025, 0.08), -(0.35 + c.pressure * 0.9));
-    haptic(0.3 + c.pressure * 0.7, c.type, 50);
+    effect('splash', 0.2 + c.pressure * 0.6, c.type);
   };
-  const contacts = trackPointers(section, { grit: 0.16, down: splash }); // water: soft
+  const contacts = trackPointers(section, { surface: SURFACES.water, down: splash });
   const last = new Map();
   canvas.addEventListener('keydown', e => {
     if (e.key === ' ' || e.key === 'Enter') { rain = 1.2; e.preventDefault(); }

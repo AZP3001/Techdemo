@@ -2,7 +2,7 @@
 // glass: it magnifies the wall, splits its light into colours at the rim, and wipes a window in the frost that slowly
 // fogs back up. Wall, frost and lens are drawn on the GPU at full device resolution; the cards on top are liquid glass.
 import * as THREE from 'three';
-import { makeRenderer, fit, trackPointers, firstContact, reduced, damp, clamp, tap, CAUSTIC } from './common.js';
+import { makeRenderer, fit, trackPointers, firstContact, reduced, damp, clamp, effect, SURFACES, CAUSTIC } from './common.js';
 import { setGain } from './liquidglass.js';
 
 const STAMPS = 16;
@@ -118,7 +118,7 @@ export function glass(section) {
       card.style.setProperty('--ry', `${(x - 0.5) * 18}deg`);
       card.style.setProperty('--p', e.buttons ? e.pressure || 0.5 : 0);
     });
-    card.addEventListener('pointerdown', e => e.pointerType !== 'mouse' && tap(0.3)); // pressing into the pane
+    card.addEventListener('pointerdown', e => effect('press', 0.5, e.pointerType)); // pressing into the pane
     card.addEventListener('pointerleave', () => { for (const p of ['--rx', '--ry', '--p']) card.style.removeProperty(p); });
   }
 
@@ -177,7 +177,7 @@ export function glass(section) {
     u.uSize.value.set(W, H);
   }
 
-  const contacts = trackPointers(section, { grit: 0.4 }); // glass: a little bite
+  const contacts = trackPointers(section, { surface: SURFACES.glass }); // the lens wiping glass: an even, faint squeak
   let x = 0, y = 0, s = 0, init = false, lx = null, ly = null, seen = -99, hx = 0, hy = 0;
   return {
     frame(t, dt) {

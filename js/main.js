@@ -1,7 +1,7 @@
 // One render loop for the whole page, locked to 60 fps: stages start when they come near the viewport, only
 // visible ones draw, and resolution drops if frames run long.
-import { quality, prefs, setPref, tap } from './common.js';
-import { pollPad, haptic, current, toggleFullscreen } from './pad.js';
+import { quality, prefs, setPref, effect, showcase } from './common.js';
+import { pollPad, pad, current, toggleFullscreen } from './pad.js';
 import { liquidGlass, droplet } from './liquidglass.js';
 import { prism } from './prism.js';
 import { liquid } from './liquid.js';
@@ -50,7 +50,7 @@ const links = new Map([...document.querySelectorAll('.nav a[href^="#"]')].map(a 
 const navList = document.querySelector('.nav nav');
 const navIO = new IntersectionObserver(es => es.forEach(e => {
   if (!e.isIntersecting) return;
-  tap(0.3); // a click as each section arrives
+  effect('detent', 0.5); // a section settling into view
   links.forEach((a, id) => (id === e.target.id ? a.setAttribute('aria-current', 'true') : a.removeAttribute('aria-current')));
   const a = links.get(e.target.id); // on narrow screens the nav scrolls: keep the current section's link in view
   if (a && navList.scrollWidth > navList.clientWidth) navList.scrollTo({ left: a.offsetLeft - (navList.clientWidth - a.offsetWidth) / 2, behavior: 'smooth' });
@@ -84,11 +84,13 @@ document.documentElement.classList.add('ready');
 const panel = document.getElementById('settings');
 if (!panel?.togglePopover) { panel?.remove(); document.querySelector('.gear')?.remove(); } // shortcut: no settings UI before popover support (Safari 17 / Chrome 114)
 for (const input of panel?.querySelectorAll('input[name]') || []) {
-  input.checked = input.type === 'checkbox' ? prefs[input.name] : prefs[input.name] === input.value;
-  input.addEventListener('change', () => {
-    setPref(input.name, input.type === 'checkbox' ? input.checked : input.value);
+  if (input.type === 'range') { input.value = prefs[input.name] ?? 1; input.style.setProperty('--fill', `${((input.value - input.min) / (input.max - input.min)) * 100}%`); }
+  else input.checked = input.type === 'checkbox' ? prefs[input.name] : prefs[input.name] === input.value;
+  input.addEventListener(input.type === 'range' ? 'input' : 'change', () => {
+    setPref(input.name, input.type === 'range' ? +input.value : input.type === 'checkbox' ? input.checked : input.value);
+    if (input.type === 'range') { input.style.setProperty('--fill', `${((input.value - input.min) / (input.max - input.min)) * 100}%`); effect('click', 0.6, pad.connected ? 'gamepad' : 'touch'); }
     if (input.name === 'quality') applyQuality();
-    if (input.name === 'haptics' && input.checked) { haptic(0.5, 'touch', 40); haptic(0.5, 'gamepad', 80); } // a taste of what you turned on
+    if (input.name === 'haptics' && input.checked) { effect('click', 0.6); effect('click', 0.6, 'gamepad'); } // a taste of what you turned on
   });
 }
 
@@ -107,18 +109,18 @@ addEventListener('keydown', e => {
 });
 
 // Every control answers with a click; sliders tick once per step, like detents
-addEventListener('click', e => { if (e.target.closest?.('a, button, label, summary, input:not([type=range])')) tap(0.3); }, true);
-addEventListener('input', e => { if (e.target.type === 'range') tap(0.1); }, true);
+addEventListener('click', e => { if (e.target.closest?.('a, button, label, summary, input:not([type=range])')) effect('click', 0.5); }, true);
+addEventListener('input', e => { if (e.target.type === 'range' && e.target.name !== 'hapticGain') effect('tick', 0.6); }, true);
 
-// Scrolling ratchets: a light tick every 120 px, like a wheel with notches
+// Scrolling is a finely notched wheel: a soft tick every 64 px, so a fling ticks fast and slows with it
 let notch = scrollY;
-addEventListener('scroll', () => { if (Math.abs(scrollY - notch) > 120) { notch = scrollY; tap(0.04); } }, { passive: true });
+addEventListener('scroll', () => { if (Math.abs(scrollY - notch) > 64) { notch = scrollY; effect('tick', 0.25); } }, { passive: true });
 
 // Test button in settings: says whether the browser supports, blocks or sends vibration
 document.getElementById('buzz-test')?.addEventListener('click', () => {
   const out = document.getElementById('buzz-status');
   if (!navigator.vibrate) return (out.textContent = 'This browser has no vibration (iPhone, or a desktop).');
-  const sent = navigator.vibrate([80, 60, 80, 60, 160]);
+  const sent = showcase(); // tick, click, pop, plip, knock, thud, splash, then a drag speeding up
   out.textContent = sent
     ? 'Sent. Felt nothing? Your phone is muting it: leave Mute mode, raise Settings › Sounds and vibration › Vibration intensity, or turn off Do not disturb.'
     : 'Blocked by the browser. Tap the page once, then try again.';

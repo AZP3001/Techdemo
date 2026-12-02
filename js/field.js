@@ -1,7 +1,7 @@
 // 04 Field — up to 100k points placed by the GPU each frame, morphing between shapes and parted by a pointer ray.
 import * as THREE from 'three';
-import { makeRenderer, fit, trackPointers, firstContact, reduced, damp, clamp } from './common.js';
-import { pad, haptic } from './pad.js';
+import { makeRenderer, fit, trackPointers, firstContact, reduced, damp, clamp, effect, SURFACES } from './common.js';
+import { pad } from './pad.js';
 
 const VERT = /* glsl */ `
 attribute vec3 aA, aB, aC; attribute float aR;
@@ -92,9 +92,9 @@ export function field(section) {
   const morph = () => { target = Math.floor(target) + 1; since = 0; };
   let start = null;
   const contacts = trackPointers(section, { // fine sand
-    grit: 0.22,
-    down: c => { start = { x: c.nx, y: c.ny }; haptic(0.15, c.type, 25); },
-    up: c => { if (start && Math.hypot(c.nx - start.x, c.ny - start.y) < 0.012) { morph(); haptic(0.4, c.type, 70); } start = null; },
+    surface: SURFACES.sand,
+    down: c => { start = { x: c.nx, y: c.ny }; effect('press', 0.2, c.type); },
+    up: c => { if (start && Math.hypot(c.nx - start.x, c.ny - start.y) < 0.012) { morph(); effect('whoosh', 0.5, c.type); } start = null; },
   });
   canvas.addEventListener('keydown', e => {
     const k = { ArrowLeft: [0, -2.5], ArrowRight: [0, 2.5], ArrowUp: [-2, 0], ArrowDown: [2, 0] }[e.key];

@@ -68,7 +68,7 @@ export function studioEnv(renderer) {
 // Contact: { id, type, nx, ny (0..1 in el), down, pressure (0..1), size (px radius, touch only), run, ui (started on a control) }
 // run changes whenever a contact reappears after a pause (a pen lifted out of range and put down elsewhere):
 // anything that joins positions into a stroke must not join across runs.
-export function trackPointers(el, { down, up, grit = 0.3 } = {}) {
+export function trackPointers(el, { down, up, surface } = {}) { // surface: a SURFACES entry, or a function of the contact
   const contacts = new Map();
   let penActive = false; // pointerdown fires before touchstart; skip the touch twin of a pen
   const put = (id, x, y, props) => {
@@ -76,8 +76,8 @@ export function trackPointers(el, { down, up, grit = 0.3 } = {}) {
     const c = contacts.get(id) || { id, run: 0 };
     if (!c.t || now - c.t > 250) c.run++;
     c.t = now;
-    if (props.down && (props.type === 'touch' || props.type === 'pen') && c.px !== undefined && scrollY === c.sy)
-      texture((Math.hypot(x - c.px, y - c.py) / Math.max(now - c.lt, 4)) * 1000, grit * (0.6 + (props.pressure || 0.5) * 0.8));
+    if (props.down && c.px !== undefined && scrollY === c.sy)
+      feel(id, Math.hypot(x - c.px, y - c.py), Math.max(now - c.lt, 1), props.pressure || 0.5, typeof surface === 'function' ? surface(c) : surface, props.type);
     c.lt = now;
     if (!props.down || c.px === undefined) c.sy = scrollY; // a drag that scrolls the page is scrolling, not a gesture to tick
     c.px = x; c.py = y;
@@ -104,7 +104,8 @@ export function trackPointers(el, { down, up, grit = 0.3 } = {}) {
     const c = contacts.get(e.pointerId);
     if (!c) return;
     c.down = false; c.pressure = 0;
-    if (e.pointerType === 'pen') tap(0.08); // the release click
+    if (e.pointerType !== 'mouse') effect('release', 0.4, e.pointerType);
+    endFeel(e.pointerId);
     up?.(c);
     if (e.pointerType !== 'mouse' || e.type === 'pointercancel') contacts.delete(e.pointerId);
   };
@@ -118,7 +119,7 @@ export function trackPointers(el, { down, up, grit = 0.3 } = {}) {
       const id = 't' + t.identifier;
       if (e.type === 'touchend' || e.type === 'touchcancel') {
         const c = contacts.get(id);
-        if (c) { contacts.delete(id); c.down = false; tap(0.08); up?.(c); } // the release click
+        if (c) { contacts.delete(id); c.down = false; effect('release', 0.4); endFeel(id); up?.(c); }
         continue;
       }
       if (e.type === 'touchstart') contacts.delete(id); // a fresh finger starts a fresh drag
@@ -151,32 +152,112 @@ export function askTilt() {
   if (typeof window.DeviceOrientationEvent?.requestPermission === 'function') DeviceOrientationEvent.requestPermission().catch(() => {});
 }
 
-// Phone haptics (Android, Vibration API). Short pulses read as crisp clicks on modern linear motors; strength makes
-// them longer, and heavy hits get a second, softer pulse like an aftershock. One click is let finish before the next.
-let lastTap = 0, tapUntil = 0, lastGrain = 0;
-export function tap(strength = 0.3) {
-  if (!prefs.haptics || !navigator.vibrate) return;
-  const now = performance.now(), s = clamp(strength, 0, 1);
-  if (now - lastTap < 30 && s < 0.7) return;
-  lastTap = now;
-  const p = s > 0.7 ? [Math.round(22 + s * 18), 45, 12] : [Math.round(12 + s * 26)];
-  tapUntil = now + p.reduce((a, b) => a + b, 0);
+// ——— Haptics ——————————————————————————————————————————————————————————————————————————————————————————————
+// Android's Vibration API can only switch the motor on and off, so every feel here is shaped in time. Pulse width is
+// strength: a 3 ms pulse never spins a linear motor up to full force, a 16 ms one does. Pulse spacing is texture.
+// Controllers can set motor strength directly; they get the same effects through a rumble hook from pad.js.
+let rumbleHook = null, busyUntil = 0, busyLevel = 0, grains = null;
+export const setRumble = f => (rumbleHook = f);
+const gain = () => prefs.hapticGain ?? 1;
+const w = ms => Math.max(1, Math.round(ms * gain()));
+const total = p => p.reduce((a, b) => a + b, 0);
+
+// Designed effects, each an envelope of pulses (ms on, ms off, …). s is how hard: 0 … 1.
+const FX = {
+  tick:    s => [w(3 + 3 * s)],                                   // a fine notch: slider steps, scroll
+  click:   s => [w(8 + 8 * s)],                                   // buttons, links, toggles
+  press:   s => [w(9 + 11 * s)],                                  // a finger or nib landing on a scene
+  release: s => [w(4 + 3 * s)],                                   // lifting off: lighter than the press
+  detent:  s => [w(11 + 7 * s)],                                  // a section settling into view
+  pop:     s => [w(3 + 4 * s), 9, w(6 + 9 * s)],                  // a film snapping: two tiny pulses, the second sharper
+  plip:    s => [w(7 + 7 * s), 26, w(3 + 2 * s)],                 // a drop landing in liquid
+  grab:    s => [w(9 + 7 * s), 14, w(4)],                         // catching hold of something
+  knock:   s => [w(9 + 19 * s)],                                  // two hard things meeting
+  thud:    s => [w(20 + 18 * s), 16, w(8 + 7 * s), 22, w(4)],     // a heavy impact and its aftershock
+  splash:  s => [w(12 + 18 * s), 10, w(9 + 10 * s), 14, w(6 + 6 * s), 18, w(4 + 3 * s), 24, w(2 + 2 * s)], // a burst that decays
+  whoosh:  s => [3, 30, 4, 22, 6, 16, 8, 12, 10, 12, 8, 16, 6, 22, 4, 30, 3].map((v, i) => (i % 2 ? v : w(v * (0.6 + s)))), // swells and fades
+};
+// the same effects on a controller: [heavy motor, light motor, ms]
+const PADFX = { tick: [0, 0.22, 18], click: [0, 0.45, 28], press: [0.15, 0.5, 40], release: [0, 0.28, 22], detent: [0.2, 0.4, 45], pop: [0, 0.75, 32],
+  plip: [0.1, 0.45, 45], grab: [0.3, 0.5, 50], knock: [0.6, 0.6, 45], thud: [1, 0.6, 130], splash: [0.8, 0.9, 160], whoosh: [0.2, 0.5, 240] };
+
+export function effect(name, s = 0.5, type) {
+  if (!prefs.haptics || type === 'mouse') return;
+  s = clamp(s, 0, 1);
+  if (type === 'gamepad') { const [a, b, ms] = PADFX[name]; return rumbleHook?.(a * (0.4 + 0.6 * s) * gain(), ms, 0, b * (0.4 + 0.6 * s) * gain()); }
+  if (!navigator.vibrate) return;
+  const now = performance.now(), level = FX[name](1)[0] * (0.5 + s);
+  if (now < busyUntil && level < busyLevel) return; // a tick never cuts a thud short
+  const p = FX[name](s);
+  busyUntil = now + total(p); busyLevel = level; grains = null;
   navigator.vibrate(p);
 }
 
-// Texture: what Android's own keyboards and pen apps do during a drag — a stream of tiny low ticks. The faster you
-// move, the denser the grain; grit (surface roughness × pressure) lengthens each tick. Each call replaces the
-// stream, so refreshing it while you move feels continuous, and it fades out on its own a beat after you stop.
-export function texture(speed, grit = 0.3) {
-  if (!prefs.haptics || !navigator.vibrate || grit <= 0) return;
+// Surfaces for drags: grain spacing in px, grain width in ms, roughness (0 regular … 1 random, like fibre or sand)
+export const SURFACES = {
+  silk:  { space: 10, width: 3.4, rough: 0.5 },  // smoke and ink
+  air:   { space: 16, width: 2.8, rough: 0.6 },  // bubbles
+  water: { space: 12, width: 4,   rough: 0.7 },
+  sand:  { space: 5,  width: 3.6, rough: 1 },    // the particle field
+  glass: { space: 18, width: 4.5, rough: 0.08 }, // smooth and even, a faint squeak
+  paper: { space: 7,  width: 4.5, rough: 0.85 }, // under a pen nib
+};
+const strokes = new Map();
+let lead = null, leadT = 0;
+const AHEAD = 70; // ms of grain scheduled ahead: every input event reschedules, so stopping is felt within a frame
+const spacing = sf => sf.space * (1 + sf.rough * (Math.random() - 0.5));
+const inGrain = now => grains?.some(([a, b]) => now > a - 1 && now < b + 1);
+
+// Texture for a drag. Grains sit at fixed distances along the path, like ridges on a real surface, so their rate
+// follows speed by itself. The schedule keeps its phase across events (a pause to the next ridge, then the ridges
+// after it), never cuts a grain in half, and goes silent the moment the movement stops.
+export function feel(key, dist, dt, pressure = 0.5, sf = SURFACES.glass, type = 'touch') {
+  if (!prefs.haptics || dt <= 0 || !sf || type === 'mouse') return;
   const now = performance.now();
-  if (now < tapUntil || now - lastGrain < 60) return; // never cut a click short; ~16 refreshes a second
-  const rate = clamp(speed * 0.09, 0, 170);           // grains per second
-  if (rate < 10) return;
-  lastGrain = now;
-  const on = Math.round(3 + clamp(grit, 0, 1) * 7), gap = Math.max(3, Math.round(1000 / rate) - on), p = [];
-  for (let t = 0; t < 130; t += on + gap) p.push(on, gap);
-  navigator.vibrate(p);
+  let st = strokes.get(key);
+  if (!st) strokes.set(key, (st = { acc: 0, next: spacing(sf), v: 0 }));
+  st.v += ((dist / dt) * 1000 - st.v) * (1 - Math.exp(-dt / 28)); // speed, smoothed over ~30 ms
+  st.acc += dist;
+  while (st.acc >= st.next) { st.acc -= st.next; st.next = spacing(sf); }
+  // one motor: the fastest moving finger plays it
+  if (lead !== key && now - leadT < 80 && st.v < (strokes.get(lead)?.v ?? 0)) return;
+  lead = key; leadT = now;
+  const press = 0.65 + clamp(pressure, 0, 1) * 0.7, fast = 1 + Math.min(st.v / 2000, 0.7);
+  if (type === 'gamepad') { // controllers set strength directly: the light motor hums with speed, roughness adds the heavy one
+    const k = clamp(st.v / 1600, 0, 1) * press * 0.6 * gain();
+    return st.v > 18 && rumbleHook?.(sf.rough * k * 0.6, 70, 0, k);
+  }
+  if (!navigator.vibrate || now < busyUntil) return;
+  if (st.v < 18) { if (grains && !inGrain(now)) { navigator.vibrate(0); grains = null; } return; } // still: silence, now
+  if (inGrain(now)) return; // the next event reschedules
+  const width = clamp(sf.width * press * fast * gain(), 2, 18), msPerPx = 1000 / st.v, pat = [0], win = [];
+  let at = (st.next - st.acc) * msPerPx, gap = at;
+  for (let k = 0; k < 24 && at < AHEAD; k++) {
+    pat.push(Math.max(2, Math.round(gap)), Math.round(width));
+    win.push([now + at, now + at + width]);
+    const interval = Math.max(width + 2.5, spacing(sf) * msPerPx); // a gap the motor can still feel
+    gap = interval - width;
+    at += interval;
+  }
+  if (!win.length) { // the next ridge is further than the look-ahead: stop anything stale, the next event schedules it
+    if (grains?.some(([a]) => a > now)) navigator.vibrate(0);
+    grains = null;
+    return;
+  }
+  grains = win;
+  navigator.vibrate(pat);
+}
+export const endFeel = key => strokes.delete(key);
+
+// The whole palette, for the Settings test button: effects one by one, then a drag that speeds up
+export function showcase() {
+  if (!navigator.vibrate) return false;
+  const p = [];
+  for (const [n, s] of [['tick', 0.5], ['click', 0.5], ['pop', 0.6], ['plip', 0.6], ['knock', 0.7], ['thud', 0.8], ['splash', 0.8]]) p.push(...FX[n](s), 260);
+  for (let g = 70; g > 7; g *= 0.9) p.push(w(3), Math.round(g)); // ridges passing faster and faster
+  p.push(w(3));
+  busyUntil = performance.now() + total(p); busyLevel = 99;
+  return navigator.vibrate(p);
 }
 
 export const firstContact = contacts => {

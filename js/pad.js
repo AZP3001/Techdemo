@@ -1,6 +1,6 @@
 // Gamepad: the left stick drives a virtual cursor that fires real PointerEvents (pointerType "gamepad"),
 // so every demo understands the controller without extra code. Stages read the right stick and triggers directly.
-import { clamp, reduced, prefs, tap } from './common.js';
+import { clamp, reduced, prefs, setRumble, effect } from './common.js';
 
 export const pad = { connected: false, rx: 0, ry: 0, lt: 0, rt: 0, orbit: null, gp: null, x: 0, y: 0, a: false, hits: [] };
 
@@ -20,23 +20,17 @@ function fire(type, el, pressure) {
 // Controller rumble: the heavy motor carries the weight, the light one the texture, and pads with impulse
 // triggers (Xbox) feel it in the right trigger too. A new effect cancels the old one, so weaker effects
 // don't cut a stronger one short.
-export function rumble(strength, duration = 70, trigger = 0) {
-  const act = pad.gp?.vibrationActuator, now = performance.now(), s = clamp(strength, 0, 1);
+export function rumble(strength, duration = 70, trigger = 0, light = strength * 0.8) {
+  const act = pad.gp?.vibrationActuator, now = performance.now(), s = clamp(Math.max(strength, light), 0, 1);
   if (!act?.playEffect || !prefs.haptics || s < 0.02 || (now < lastBuzz && s < lastStrength)) return;
   lastBuzz = now + duration; lastStrength = s;
-  const fx = { duration, strongMagnitude: s, weakMagnitude: clamp(s * 0.8, 0, 1) };
+  const fx = { duration, strongMagnitude: clamp(strength, 0, 1), weakMagnitude: clamp(light, 0, 1) };
   const kind = trigger && act.effects?.includes('trigger-rumble') ? 'trigger-rumble' : 'dual-rumble';
   if (kind === 'trigger-rumble') Object.assign(fx, { rightTrigger: clamp(trigger, 0, 1), leftTrigger: 0 });
   act.playEffect(kind, fx).catch(() => {});
 }
 
-// One haptic call for every input: controller rumble, or a crisp pulse on Android phones.
-export function haptic(strength, type, ms = 40) {
-  if (!prefs.haptics) return;
-  if (type === 'gamepad') return rumble(strength, ms);
-  if (type !== 'touch' && type !== 'pen') return;
-  tap(strength);
-}
+setRumble(rumble); // effects and textures reach the controller through this
 
 export const current = () => sections.find(s => s.getBoundingClientRect().bottom > innerHeight * 0.5);
 export function toggleFullscreen(el) {
@@ -46,7 +40,7 @@ export function toggleFullscreen(el) {
 function jump(dir) {
   const i = sections.indexOf(current());
   sections[clamp(i + dir, 0, sections.length - 1)]?.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth' });
-  rumble(0.12, 30);
+  effect('detent', 0.5, 'gamepad');
 }
 
 export function pollPad(dt) {

@@ -2,8 +2,8 @@
 // confinement). Ink mode: pigments absorb light (Beer–Lambert), so colours mix like paint on white.
 // Smoke mode: an incense stick burning in a dark room, its smoke lifted by its own buoyancy.
 import * as THREE from 'three';
-import { makeRenderer, fit, trackPointers, reduced, clamp } from './common.js';
-import { pad, haptic } from './pad.js';
+import { makeRenderer, fit, trackPointers, reduced, clamp, effect, SURFACES } from './common.js';
+import { pad } from './pad.js';
 
 const VERT = /* glsl */ `
 uniform vec2 uTexel;
@@ -144,12 +144,12 @@ export function fluid(section) {
   // Input: hovering stirs the water, pressing pours ink (pen pressure: more ink, a wider stream)
   let next = 0;
   const contacts = trackPointers(section, { // smoke and ink: silk
-    grit: 0.05,
+    surface: SURFACES.silk,
     down: c => {
       if (c.ui) return; // pressing a button is not pouring ink
       c.ink = INKS[next++ % INKS.length];
       pending.push([c.nx, 1 - c.ny, c.ink, 0.22 + c.pressure * 0.3]); // the first touch lets a drop fall in, even for the briefest tap
-      haptic(0.2 + c.pressure * 0.3, c.type, 30);
+      effect('plip', 0.3 + c.pressure * 0.5, c.type);
     },
   });
   const last = new Map();

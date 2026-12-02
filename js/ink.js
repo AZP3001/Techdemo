@@ -3,7 +3,7 @@
 // Plus a live readout of pointer and gamepad state.
 import * as THREE from 'three';
 import { pad } from './pad.js';
-import { clamp, makeRenderer, fit, tap, texture } from './common.js';
+import { clamp, makeRenderer, fit, effect, feel, endFeel, SURFACES } from './common.js';
 
 const deg = Math.PI / 180, LEVELS = 8;
 
@@ -142,7 +142,7 @@ export function ink(section) {
     const color = e.pointerType === 'touch' ? `oklch(0.66 0.16 ${(fingers * 67 + 230) % 360})` : e.pointerType === 'gamepad' ? '#4f6ef0' : null;
     const p = nib(e);
     strokes.set(e.pointerId, { color, p });
-    if (e.pointerType !== 'mouse') tap(0.25 + e.pressure * 0.3); // the nib touching down
+    effect('press', 0.2 + e.pressure * 0.6, e.pointerType); // the nib touching down: harder pressed, harder felt
     segment(strokes.get(e.pointerId), p, p);
     last = e; changed = true;
   });
@@ -152,10 +152,12 @@ export function ink(section) {
     const evs = list.length ? list : [e];
     samples += evs.length;
     const s = strokes.get(e.pointerId);
+    // paper under the nib: every coalesced sample counts toward the ridges; the grain bites harder with pressure
+    if (s) feel(e.pointerId, evs.reduce((d, ev, i) => d + Math.hypot(ev.clientX - (i ? evs[i - 1].clientX : s.cx ?? ev.clientX), ev.clientY - (i ? evs[i - 1].clientY : s.cy ?? ev.clientY)), 0),
+      Math.max(e.timeStamp - (s.ct ?? e.timeStamp - 16), 1), e.pressure || 0.5, SURFACES.paper, e.pointerType);
+    if (s) { s.cx = e.clientX; s.cy = e.clientY; s.ct = e.timeStamp; }
     if (s) for (const ev of evs) {
       const p = nib(ev, s.p);
-      // paper under the nib: the grain quickens with speed and bites harder with pressure
-      if (e.pointerType !== 'mouse') texture((Math.hypot(p.x - s.p.x, p.y - s.p.y) / Math.max(p.t - s.p.t, 2)) * 1000, 0.15 + (ev.pressure || 0.5) * 0.75);
       segment(s, s.p, p); s.p = p;
     }
     // hover preview of the nib (mouse and hovering pens)
@@ -164,7 +166,7 @@ export function ink(section) {
       cursor.style.cssText = `opacity:1;width:${p.rx * 2}px;height:${p.ry * 2}px;transform:translate(${p.x}px,${p.y}px) translate(-50%,-50%) rotate(${p.rot}rad)`;
     }
   });
-  const end = e => { strokes.delete(e.pointerId); if (e.pointerType === 'touch') fingers = Math.max(0, fingers - 1); last = e; changed = true; };
+  const end = e => { if (strokes.has(e.pointerId)) effect('release', 0.3 + (last?.pressure || 0) * 0.4, e.pointerType); endFeel(e.pointerId); strokes.delete(e.pointerId); if (e.pointerType === 'touch') fingers = Math.max(0, fingers - 1); last = e; changed = true; };
   canvas.addEventListener('pointerup', end);
   canvas.addEventListener('pointercancel', end);
   canvas.addEventListener('pointerleave', () => (cursor.style.opacity = 0));
