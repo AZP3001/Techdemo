@@ -3,7 +3,7 @@
 // Plus a live readout of pointer and gamepad state.
 import * as THREE from 'three';
 import { pad } from './pad.js';
-import { clamp, damp, reduced, makeRenderer, fit, studioEnv, effect, feel, endFeel, SURFACES } from './common.js';
+import { clamp, damp, makeRenderer, fit, studioEnv, effect, feel, endFeel, SURFACES } from './common.js';
 
 const deg = Math.PI / 180, LEVELS = 8;
 
@@ -217,68 +217,98 @@ export function ink(section) {
   const gpView = section.querySelector('.gp');
 
   // The pen itself, in 3D: tilt, direction, twist, pressure and hover exactly as the hardware reports them.
-  // Paper is the XZ plane (screen x → +X, screen y → +Z); the nib sits at the origin and the pen rises along +Y.
-  const penCanvas = section.querySelector('.pen3d');
-  const pr = makeRenderer(penCanvas, { alpha: true });
-  pr.toneMapping = THREE.NeutralToneMapping;
-  const ps = new THREE.Scene(), pc = new THREE.PerspectiveCamera(26, 1, 0.1, 30);
-  ps.environment = studioEnv(pr);
-  pc.position.set(0, 2.7, 4.7); // where you are: looking at the tablet from its bottom edge, so the model leans as you hold the pen
-  pc.lookAt(0, 0.42, 0.25);
-  const flat = m => ((m.rotation.x = -Math.PI / 2), m);
-  ps.add(flat(new THREE.Mesh(new THREE.CircleGeometry(1.2, 64), new THREE.MeshStandardMaterial({ color: 0xf1f1ee, roughness: 0.95 }))));
-  const ink = new THREE.MeshBasicMaterial({ color: 0x8f959e });
-  const compass = flat(new THREE.Mesh(new THREE.RingGeometry(1.02, 1.03, 120), ink));
-  compass.position.y = 0.002;
-  ps.add(compass);
-  const top = flat(new THREE.Mesh(new THREE.CircleGeometry(0.035, 24), new THREE.MeshBasicMaterial({ color: 0x2343d8 }))); // the top of your screen
-  top.position.set(0, 0.003, -1.1);
-  ps.add(top);
-  for (let k = 0; k < 24; k++) { // a compass rose: long ticks every 90°, short every 15°
-    const long = k % 6 === 0, tick = flat(new THREE.Mesh(new THREE.PlaneGeometry(long ? 0.12 : 0.05, 0.008), ink)), a = (k / 24) * Math.PI * 2;
-    tick.position.set(Math.cos(a) * (1.03 - (long ? 0.06 : 0.025)), 0.002, Math.sin(a) * (1.03 - (long ? 0.06 : 0.025)));
-    tick.rotation.z = -a;
-    ps.add(tick);
+  // Paper is the XZ plane (screen x → +X, screen y → +Z); the nib sits at the origin and the pen's cap points along
+  // the reported azimuth (0 = toward 3 o'clock, clockwise). Built only once a pen shows up: no pen, no extra GPU work.
+  const penCanvas = section.querySelector('.pen3d'), penNote = section.querySelector('.pen-note');
+  let view = null, penSample = null, penAway = false, tilted = false, samplesSeen = 0;
+  function buildPen() {
+    const pr = makeRenderer(penCanvas, { alpha: true });
+    pr.toneMapping = THREE.NeutralToneMapping;
+    const ps = new THREE.Scene(), pc = new THREE.PerspectiveCamera(17, 1, 0.1, 40);
+    ps.environment = studioEnv(pr);
+    // you, looking at the screen from its bottom edge, 35° up; a long lens keeps angles true. Framed so every pose fits:
+    // 20° to upright, any direction, lifted (worked out numerically, needs a canvas at least 1.24:1).
+    pc.position.set(0, 6.59, 8.26);
+    pc.lookAt(0, 0.54, -0.38);
+    const flat = m => ((m.rotation.x = -Math.PI / 2), m);
+    ps.add(flat(new THREE.Mesh(new THREE.CircleGeometry(1.2, 64), new THREE.MeshStandardMaterial({ color: 0xf1f1ee, roughness: 0.95 }))));
+    const grey = new THREE.MeshBasicMaterial({ color: 0x8f959e }), blue = new THREE.MeshBasicMaterial({ color: 0x2343d8 });
+    const compass = flat(new THREE.Mesh(new THREE.RingGeometry(1.02, 1.03, 120), grey));
+    compass.position.y = 0.002;
+    ps.add(compass);
+    const top = flat(new THREE.Mesh(new THREE.CircleGeometry(0.035, 24), blue)); // the top of your screen
+    top.position.set(0, 0.003, -1.1);
+    ps.add(top);
+    for (let k = 0; k < 24; k++) { // a compass rose: long ticks every 90°, short every 15°
+      const long = k % 6 === 0, tick = flat(new THREE.Mesh(new THREE.PlaneGeometry(long ? 0.12 : 0.05, 0.008), grey)), a = (k / 24) * Math.PI * 2;
+      tick.position.set(Math.cos(a) * (1.03 - (long ? 0.06 : 0.025)), 0.002, Math.sin(a) * (1.03 - (long ? 0.06 : 0.025)));
+      tick.rotation.z = -a;
+      ps.add(tick);
+    }
+    const shadowPivot = new THREE.Group(), shadow = flat(new THREE.Mesh(new THREE.PlaneGeometry(1, 0.07).translate(0.5, 0, 0), new THREE.MeshBasicMaterial({ color: 0x101216, transparent: true, opacity: 0.16, depthWrite: false })));
+    shadow.position.y = 0.003;
+    shadowPivot.add(shadow);
+    ps.add(shadowPivot);
+    const ring = flat(new THREE.Mesh(new THREE.RingGeometry(0.06, 0.085, 48), new THREE.MeshBasicMaterial({ color: 0x2343d8, transparent: true, opacity: 0, depthWrite: false })));
+    ring.position.y = 0.004;
+    ps.add(ring);
+    // protractor arcs: direction measured on the paper from 3 o'clock, tilt measured up from the paper
+    const arc = n => { const l = new THREE.Line(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3)), new THREE.LineBasicMaterial({ color: 0x2343d8, transparent: true, opacity: 0.75 })); l.frustumCulled = false; ps.add(l); return l; };
+    const azArc = arc(64), altArc = arc(32);
+    const pen = new THREE.Group();
+    const body = new THREE.MeshPhysicalMaterial({ color: 0x1b1e24, roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.12 });
+    const metal = new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 1, roughness: 0.16 });
+    const part = (geo, mat, y, x = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, 0); pen.add(m); return m; };
+    part(new THREE.ConeGeometry(0.078, 0.26, 48).rotateX(Math.PI), new THREE.MeshStandardMaterial({ color: 0xe8e8e4, roughness: 0.55 }), 0.13); // nib cone
+    part(new THREE.SphereGeometry(0.014, 16, 12), metal, 0.006);                                   // the tip
+    part(new THREE.CylinderGeometry(0.086, 0.086, 1.42, 48), body, 0.26 + 0.71);                   // barrel
+    part(new THREE.CylinderGeometry(0.088, 0.088, 0.05, 48), metal, 0.33);                         // grip band
+    part(new THREE.CylinderGeometry(0.088, 0.088, 0.03, 48), metal, 1.6);                          // cap band
+    part(new THREE.SphereGeometry(0.086, 40, 20, 0, Math.PI * 2, 0, Math.PI / 2), body, 1.68);     // rounded end
+    part(new THREE.BoxGeometry(0.03, 0.17, 0.04), metal, 0.6, 0.087);                              // side button: shows the twist
+    ps.add(pen);
+    return { pr, ps, pc, pen, shadowPivot, shadow, ring, azArc, altArc };
   }
-  const shadowPivot = new THREE.Group(), shadow = flat(new THREE.Mesh(new THREE.PlaneGeometry(1, 0.07).translate(0.5, 0, 0), new THREE.MeshBasicMaterial({ color: 0x101216, transparent: true, opacity: 0.16, depthWrite: false })));
-  shadow.position.y = 0.003;
-  shadowPivot.add(shadow);
-  ps.add(shadowPivot);
-  const ring = flat(new THREE.Mesh(new THREE.RingGeometry(0.06, 0.085, 48), new THREE.MeshBasicMaterial({ color: 0x2343d8, transparent: true, opacity: 0, depthWrite: false })));
-  ring.position.y = 0.004;
-  ps.add(ring);
-  const pen = new THREE.Group();
-  const body = new THREE.MeshPhysicalMaterial({ color: 0x1b1e24, roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.12 });
-  const metal = new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 1, roughness: 0.16 });
-  const part = (geo, mat, y, x = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, 0); pen.add(m); return m; };
-  part(new THREE.ConeGeometry(0.078, 0.26, 48).rotateX(Math.PI), new THREE.MeshStandardMaterial({ color: 0xe8e8e4, roughness: 0.55 }), 0.13); // nib cone
-  part(new THREE.SphereGeometry(0.014, 16, 12), metal, 0.006);                                     // the tip
-  part(new THREE.CylinderGeometry(0.086, 0.086, 1.42, 48), body, 0.26 + 0.71);                     // barrel
-  part(new THREE.CylinderGeometry(0.088, 0.088, 0.05, 48), metal, 0.33);                           // grip band
-  part(new THREE.CylinderGeometry(0.088, 0.088, 0.03, 48), metal, 1.6);                            // cap band
-  part(new THREE.SphereGeometry(0.086, 40, 20, 0, Math.PI * 2, 0, Math.PI / 2), body, 1.68);       // rounded end
-  part(new THREE.BoxGeometry(0.03, 0.17, 0.04), metal, 0.6, 0.087);                                // side button: shows the twist
-  ps.add(pen);
   const Y = new THREE.Vector3(0, 1, 0), dir = new THREE.Vector3(), q = new THREE.Quaternion(), qt = new THREE.Quaternion();
-  let pose = null; // the last pen sample: { alt, az, twist, pressure, hover }
+  // The pen is followed anywhere over the page, hovering or drawing, at the raw rate the hardware reports where the
+  // browser allows (pointerrawupdate), so the model shows the newest sample every frame.
+  const onPen = e => {
+    if (e.pointerType !== 'pen') return;
+    const o = orientation(e);
+    penSample = { alt: o.alt, az: o.az, twist: e.twist || 0, pressure: e.pressure, touching: (e.buttons & 33) !== 0 };
+    penAway = e.type === 'pointercancel' || (e.type === 'pointerleave' && !e.relatedTarget); // out of hover range
+    tilted ||= Math.abs(o.alt - Math.PI / 2) > 0.01 || !!e.twist;
+    samplesSeen++;
+    if (view === null) try { view = buildPen(); penCanvas.hidden = false; } catch { view = false; } // no WebGL: stay hidden
+    if (e.target !== canvas && section.contains(e.target)) { last = e; changed = true; } // the pad's own handlers cover it
+  };
+  for (const type of ['pointerrawupdate', 'pointermove', 'pointerdown', 'pointerup', 'pointerover', 'pointerleave', 'pointercancel'])
+    addEventListener(type, onPen, { capture: true, passive: true });
   let gpBuilt = '';
 
   return {
     frame(t, dt = 1 / 60) {
-      // the pen model: follows the last pen sample; before any pen shows up it slowly turns to show what it can do
-      if (last?.pointerType === 'pen') { const o = orientation(last); pose = { alt: o.alt, az: o.az, twist: (last.twist || 0) * (Math.PI / 180), pressure: last.pressure, hover: last.buttons === 0 }; }
-      const ps_ = pose || { alt: 1.05 + (reduced ? 0 : 0.18 * Math.sin(t * 0.7)), az: reduced ? 0.6 : t * 0.45, twist: 0, pressure: 0, hover: false };
-      dir.set(Math.cos(ps_.alt) * Math.cos(ps_.az), Math.sin(ps_.alt), Math.cos(ps_.alt) * Math.sin(ps_.az));
-      qt.setFromUnitVectors(Y, dir).premultiply(q.setFromAxisAngle(dir, ps_.twist));
-      pen.quaternion.slerp(qt, 1 - Math.exp(-dt * 30)); // a hair of smoothing; sample noise stays out, the motion stays live
-      pen.position.y = damp(pen.position.y, ps_.hover ? 0.1 : -0.02 * ps_.pressure, 20, dt); // hovering lifts it; pressing sinks the nib
-      shadowPivot.rotation.y = -ps_.az;
-      shadow.scale.x = damp(shadow.scale.x, Math.cos(ps_.alt) * 1.72 + 0.02, 20, dt);
-      shadow.material.opacity = ps_.hover ? 0.08 : 0.16;
-      ring.material.opacity = damp(ring.material.opacity, ps_.pressure * 0.9, 25, dt);
-      ring.scale.setScalar(1 + ps_.pressure * 2.4);
-      fit(pr, pc);
-      pr.render(ps, pc);
+      if (view && penSample) {
+        // the pen model: nib at the centre, cap along the reported azimuth, raised by the reported altitude,
+        // turned clockwise by the reported twist (seen from the cap). Lifted while hovering, sunk a hair under pressure.
+        const { pr, ps, pc, pen, shadowPivot, shadow, ring, azArc, altArc } = view, p = penSample, hover = penAway || !p.touching;
+        dir.set(Math.cos(p.alt) * Math.cos(p.az), Math.sin(p.alt), Math.cos(p.alt) * Math.sin(p.az));
+        qt.setFromUnitVectors(Y, dir).premultiply(q.setFromAxisAngle(dir, -p.twist * (Math.PI / 180)));
+        pen.quaternion.slerp(qt, 1 - Math.exp(-dt * 85)); // ~12 ms: steady, never behind your hand
+        pen.position.y = damp(pen.position.y, hover ? (penAway ? 0.2 : 0.12) : -0.02 * p.pressure, 30, dt);
+        shadowPivot.rotation.y = -p.az;
+        shadow.scale.x = damp(shadow.scale.x, Math.cos(p.alt) * 1.72 + 0.02, 40, dt);
+        shadow.material.opacity = hover ? 0.07 : 0.16;
+        ring.material.opacity = damp(ring.material.opacity, hover ? 0 : p.pressure * 0.9, 30, dt);
+        ring.scale.setScalar(1 + p.pressure * 2.4);
+        const az = azArc.geometry.attributes.position, alt = altArc.geometry.attributes.position, A = ((p.az % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+        for (let k = 0; k < 64; k++) { const a = (A * k) / 63; az.setXYZ(k, Math.cos(a) * 0.62, 0.005, Math.sin(a) * 0.62); }
+        for (let k = 0; k < 32; k++) { const b = (p.alt * k) / 31, r = 0.5; alt.setXYZ(k, Math.cos(b) * Math.cos(p.az) * r, Math.sin(b) * r + pen.position.y, Math.cos(b) * Math.sin(p.az) * r); }
+        az.needsUpdate = alt.needsUpdate = true;
+        if (penNote) penNote.hidden = tilted || samplesSeen < 60; // after a while, say so if this pen never reports any tilt
+        fit(pr, pc);
+        pr.render(ps, pc);
+      }
 
       resize();
       fit(renderer);

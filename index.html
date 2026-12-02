@@ -136,7 +136,8 @@
             <button class="erase glass" type="button" aria-pressed="false">Erase</button>
           </div>
           <div class="readout glass" aria-live="off">
-            <canvas class="pen3d" aria-hidden="true"></canvas>
+            <canvas class="pen3d" aria-hidden="true" hidden></canvas>
+            <p class="pen-note" hidden>Your pen hasn’t reported any tilt, so the model stands upright. Some pens only send pressure and hover.</p>
             <dl>
               <div><dt>Device</dt><dd data-out="type">move over the surface</dd></div>
               <div class="bar"><dt>Pressure</dt><dd data-out="pressure">0.000</dd></div>
