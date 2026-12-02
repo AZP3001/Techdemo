@@ -23,7 +23,7 @@
   <header class="nav glass" aria-label="Site">
     <a class="brand" href="#prism">techdemo<span>/</span></a>
     <nav aria-label="Sections">
-      <a href="#prism">Prism</a><a href="#liquid">Liquid</a><a href="#bubbles">Bubbles</a><a href="#glass">Glass</a><a href="#field">Field</a><a href="#input">Input</a>
+      <a href="#prism">Prism</a><a href="#liquid">Liquid</a><a href="#pool">Pool</a><a href="#bubbles">Bubbles</a><a href="#ink">Ink</a><a href="#glass">Glass</a><a href="#field">Field</a><a href="#input">Input</a>
     </nav>
     <ul class="chips" aria-hidden="true">
       <li data-chip="mouse">mouse</li><li data-chip="pen">pen</li><li data-chip="touch">touch</li><li data-chip="keyboard">keys</li><li data-chip="gamepad">pad</li>
@@ -47,18 +47,41 @@
       <div class="overlay pane glass">
         <p class="eyebrow">02 — Liquid</p>
         <h2 id="liquid-title">Water that <em>remembers</em> your touch.</h2>
-        <p>A wave equation solved on your GPU 120 times a second. Every finger, pen and cursor disturbs it: pressure sets the force, contact size the drop. The surface bends the floor beneath it — each wavelength by a slightly different angle — and focuses light into caustics.</p>
+        <p>A wave equation solved on your GPU sixty times a second. Every finger, pen and cursor disturbs it: pressure sets the force, contact size the drop. The surface bends the floor beneath it — each wavelength by a slightly different angle — and focuses light into caustics.</p>
         <p id="liquid-help" class="hint">Drag across · tap to splash · Space for rain · controller: A or right trigger</p>
+      </div>
+    </section>
+
+    <section id="pool" class="stage" data-orbit aria-labelledby="pool-title">
+      <canvas tabindex="0" role="img" aria-label="A tiled pool seen from above at an angle, with three floating balls. The water bends the tiles beneath it and focuses sunlight on them as moving caustics. Space drops a ball, Enter makes a wave, arrow keys orbit." aria-describedby="pool-help"></canvas>
+      <div class="overlay">
+        <p class="eyebrow">03 — Pool</p>
+        <h2 id="pool-title">A tank of water you can <em>play</em> in.</h2>
+        <p>Grab a ball and drop it in. The surface is simulated on your GPU, and every pixel of it traces its own rays — down through the water to the tiles, up to the sky — while the light the ripples gather lands on the floor as real caustics.</p>
+        <p id="pool-help" class="hint">Drag a ball to move it · let go above the water to drop it · lean on a pen or squeeze RT to push it under · drag the water for waves · drag the deck to orbit · Space drops a ball, arrows orbit</p>
       </div>
     </section>
 
     <section id="bubbles" class="stage dark" data-orbit aria-labelledby="bubbles-title">
       <canvas tabindex="0" role="img" aria-label="Soap bubbles drifting upward through a dark room, their thin films shimmering in interference colours. Press Space to pop one, arrow keys to blow them around." aria-describedby="bubbles-help"></canvas>
       <div class="overlay">
-        <p class="eyebrow">03 — Bubbles</p>
+        <p class="eyebrow">04 — Bubbles</p>
         <h2 id="bubbles-title">Colour from <em>nothing</em> but a film of soap.</h2>
         <p>A soap film is a few hundred nanometres thick. Light reflecting off its front and back interferes, and the thickness decides which wavelengths survive — so the colours swirl as the film drains. Every bubble here is that physics, rendered per pixel.</p>
         <p id="bubbles-help" class="hint">Tap a bubble to pop it · tap the air to blow a new one · sweep through to push them · tilt your phone · Space pops, arrows or right stick blow</p>
+      </div>
+    </section>
+
+    <section id="ink" class="stage" data-orbit aria-labelledby="ink-title">
+      <canvas tabindex="0" role="img" aria-label="Ink swirling through water on white paper; dragging pours more, harder pressure pours more still. In smoke mode, incense smoke rises through a dark room. Space drips ink." aria-describedby="ink-help"></canvas>
+      <div class="overlay">
+        <p class="eyebrow">05 — Ink</p>
+        <h2 id="ink-title">Ink, poured into <em>water</em>.</h2>
+        <p>A real fluid: the Navier–Stokes equations solved on your GPU sixty times a second — advection, pressure, vorticity. The pigments absorb light the way real ink does, so they mix like paint, not like pixels. Switch to smoke and an incense stick starts to burn.</p>
+        <div class="seg glass" role="group" aria-label="Fluid">
+          <button type="button" data-mode="ink" aria-pressed="true">Ink</button><button type="button" data-mode="smoke" aria-pressed="false">Smoke</button><button type="button" data-clear>Clear</button>
+        </div>
+        <p id="ink-help" class="hint">Drag to pour · press harder for more · hover to stir · every finger pours its own colour · Space drips ink · right stick sends a current</p>
       </div>
     </section>
 
@@ -66,7 +89,7 @@
       <canvas class="glass-light" aria-hidden="true"></canvas>
       <div class="wrap">
         <header class="section-head glass">
-          <p class="eyebrow">04 — Glass</p>
+          <p class="eyebrow">06 — Glass</p>
           <h2 id="glass-title">Interfaces made of <em>glass</em>, not pixels.</h2>
           <p>Everything behind these panes is frosted. The lens is clear glass — move it with your cursor, pen, finger or controller and it magnifies the light beneath, splits it into colours at the rim, and wipes a window in the frost that fogs back up a few seconds later. The panes bend the page at their edges; press with a pen and they give way.</p>
           <div class="controls-row">
@@ -88,7 +111,7 @@
     <section id="field" class="stage dark" data-orbit aria-labelledby="field-title">
       <canvas tabindex="0" role="img" aria-label="A hundred thousand points forming a sphere, a trefoil knot and the Lorenz attractor in turn. The pointer parts them. Press Enter to change shape, arrow keys to orbit." aria-describedby="field-help"></canvas>
       <div class="overlay">
-        <p class="eyebrow">05 — Field</p>
+        <p class="eyebrow">07 — Field</p>
         <h2 id="field-title">A hundred thousand points, <em>one</em> gesture.</h2>
         <p>Every point is placed by the GPU each frame — pouring from a sphere into a trefoil knot into the Lorenz attractor — and pushed aside by a ray cast from your pointer.</p>
         <p id="field-help" class="hint">Hover to part · press harder to push · click, tap, Enter or A to morph · drag or right stick to orbit · LT pulls, RT pushes</p>
@@ -98,7 +121,7 @@
     <section id="input" aria-labelledby="input-title">
       <div class="wrap">
         <header class="section-head">
-          <p class="eyebrow">06 — Input</p>
+          <p class="eyebrow">08 — Input</p>
           <h2 id="input-title">Your hands, <em>measured</em>.</h2>
           <p>Draw with liquid glass. Pens report pressure, tilt and twist; fingers report their contact size; controllers report every axis — and every sample becomes a bead of glass that bends the paper beneath it. This is what your browser hears, live.</p>
         </header>
@@ -135,7 +158,7 @@
       <p class="eyebrow">Colophon</p>
       <p class="big">All colour on this page is made by light: dispersion, caustics, thin films and your own fingers.</p>
       <ul class="colophon">
-        <li><b>Rendering</b> WebGL 2 via three.js r187 (MIT): transmission, dispersion, iridescence; hand-written GLSL for water, caustics and glass ink; CSS <code>backdrop-filter</code> with per-element SVG displacement maps</li>
+        <li><b>Rendering</b> WebGL 2 via three.js r187 (MIT): transmission, dispersion, iridescence; hand-written GLSL for water, ray-traced pool and caustics, stable fluids and glass ink; CSS <code>backdrop-filter</code> with per-element SVG displacement maps</li>
         <li><b>Input</b> Pointer Events (pressure, tilt, twist, coalesced samples), Touch Events, Gamepad API with rumble, keyboard</li>
         <li><b>Access</b> Honours reduced motion and high contrast; every stage is focusable and described; resolution adapts to your device</li>
         <li><b>Type</b> Instrument Serif, Inter, JetBrains Mono — self-hosted (SIL OFL). No trackers, cookies or third-party requests.</li>

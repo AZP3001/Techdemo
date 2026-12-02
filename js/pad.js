@@ -2,7 +2,7 @@
 // so every demo understands the controller without extra code. Stages read the right stick and triggers directly.
 import { clamp, reduced } from './common.js';
 
-export const pad = { connected: false, rx: 0, ry: 0, lt: 0, rt: 0, orbit: null, gp: null };
+export const pad = { connected: false, rx: 0, ry: 0, lt: 0, rt: 0, orbit: null, gp: null, x: 0, y: 0 };
 
 const cursor = document.querySelector('.pad-cursor');
 const sections = [...document.querySelectorAll('main > section, body > footer')];
@@ -45,6 +45,7 @@ export function pollPad(dt) {
   idle = busy ? 0 : idle + dt;
   document.documentElement.classList.toggle('pad', idle < 5);
   cursor.style.transform = `translate(${x}px, ${y}px) scale(${1 - pressure * 0.35})`;
+  pad.x = x; pad.y = y;
 
   const el = document.elementFromPoint(x, y);
   if (el !== target) { fire('pointerleave', target, 0); target = el; }

@@ -118,6 +118,7 @@ export function bubbles(section) {
   // Input: tap a film to pop it, tap the air to blow a new one; dragging through films pops them
   const ndc = new THREE.Vector2(), ray = new THREE.Raycaster(), P = new THREE.Vector3(), lastP = new THREE.Vector3(0, 0, 1), hitV = new THREE.Vector3(), ball = new THREE.Sphere(), plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
   const pv = { x: 0, y: 0 };
+  let lastRun = -1;
   const hitTest = c => {
     ndc.set(c.nx * 2 - 1, 1 - c.ny * 2);
     ray.setFromCamera(ndc, camera);
@@ -170,7 +171,9 @@ export function bubbles(section) {
         ndc.set(c.nx * 2 - 1, 1 - c.ny * 2);
         ray.setFromCamera(ndc, camera);
         ray.ray.intersectPlane(plane, P);
-        if (dt > 0 && lastP.z === 0) { pv.x = damp(pv.x, (P.x - lastP.x) / dt, 12, dt); pv.y = damp(pv.y, (P.y - lastP.y) / dt, 12, dt); }
+        // a pen lifted and set down elsewhere is a new run, not a gust across the room
+        if (dt > 0 && lastP.z === 0 && c.run === lastRun) { pv.x = damp(pv.x, (P.x - lastP.x) / dt, 12, dt); pv.y = damp(pv.y, (P.y - lastP.y) / dt, 12, dt); }
+        lastRun = c.run;
         lastP.copy(P);
         press = c.down ? c.pressure : 0;
         if (c.down && Math.hypot(pv.x, pv.y) > 2) { const b = hitTest(c); if (b) pop(b, c.type); }

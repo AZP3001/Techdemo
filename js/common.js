@@ -10,7 +10,8 @@ export const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 export const damp = (a, b, rate, dt) => a + (b - a) * (1 - Math.exp(-rate * dt));
 
 export function makeRenderer(canvas, opts = {}) {
-  const r = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', ...opts });
+  // MSAA only where pixels are big enough to need it: at 2x and above it mostly costs memory (many stages, one phone)
+  const r = new THREE.WebGLRenderer({ canvas, powerPreference: 'high-performance', ...opts, antialias: opts.antialias !== false && devicePixelRatio < 2 });
   r.outputColorSpace = THREE.SRGBColorSpace;
   return r;
 }
@@ -51,24 +52,29 @@ export function studioEnv(renderer) {
 
 // One stream of "contacts" for mouse, pen, the gamepad cursor (Pointer Events) and fingers (Touch Events).
 // Touch listeners are passive, so the page still scrolls while effects keep following the finger.
-// Contact: { id, type, nx, ny (0..1 in el), down, pressure (0..1), size (px radius, touch only) }
+// Contact: { id, type, nx, ny (0..1 in el), down, pressure (0..1), size (px radius, touch only), run, ui (started on a control) }
+// run changes whenever a contact reappears after a pause (a pen lifted out of range and put down elsewhere):
+// anything that joins positions into a stroke must not join across runs.
 export function trackPointers(el, { down, up } = {}) {
   const contacts = new Map();
   let penActive = false; // pointerdown fires before touchstart; skip the touch twin of a pen
   const put = (id, x, y, props) => {
-    const r = el.getBoundingClientRect();
-    const c = contacts.get(id) || { id };
+    const r = el.getBoundingClientRect(), now = performance.now();
+    const c = contacts.get(id) || { id, run: 0 };
+    if (!c.t || now - c.t > 250) c.run++;
+    c.t = now;
     Object.assign(c, { nx: (x - r.left) / r.width, ny: (y - r.top) / r.height }, props);
     contacts.set(id, c);
     return c;
   };
-  const fromPointer = e => ({ type: e.pointerType, down: e.buttons > 0, pressure: e.buttons > 0 ? e.pressure || 0.5 : 0, size: 0 });
+  const CONTROLS = 'a, button, input, label, select, textarea';
+  const fromPointer = e => ({ type: e.pointerType, down: e.buttons > 0, pressure: e.buttons > 0 ? e.pressure || 0.5 : 0, size: 0, ui: !!e.target.closest?.(CONTROLS) });
 
   el.addEventListener('pointerdown', e => {
     if (e.pointerType === 'touch') return;
     if (e.pointerType === 'pen') penActive = true;
     // capture keeps drags alive outside the stage, but must not steal clicks from links and controls inside it
-    if (e.isTrusted && !e.target.closest('a, button, input, label, select, textarea')) el.setPointerCapture(e.pointerId);
+    if (e.isTrusted && !e.target.closest(CONTROLS)) el.setPointerCapture(e.pointerId);
     down?.(put(e.pointerId, e.clientX, e.clientY, fromPointer(e)));
   });
   el.addEventListener('pointermove', e => {
@@ -97,7 +103,7 @@ export function trackPointers(el, { down, up } = {}) {
         continue;
       }
       const c = put(id, t.clientX, t.clientY, {
-        type: 'touch', down: true,
+        type: 'touch', down: true, ui: !!t.target.closest?.(CONTROLS),
         pressure: t.force > 0 ? t.force : 0.5,
         size: Math.max(t.radiusX || 0, t.radiusY || 0),
       });
