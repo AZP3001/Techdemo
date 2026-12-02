@@ -1,6 +1,6 @@
 // Gamepad: the left stick drives a virtual cursor that fires real PointerEvents (pointerType "gamepad"),
 // so every demo understands the controller without extra code. Stages read the right stick and triggers directly.
-import { clamp, reduced } from './common.js';
+import { clamp, reduced, prefs } from './common.js';
 
 export const pad = { connected: false, rx: 0, ry: 0, lt: 0, rt: 0, orbit: null, gp: null, x: 0, y: 0, a: false, hits: [] };
 
@@ -22,7 +22,7 @@ function fire(type, el, pressure) {
 // don't cut a stronger one short.
 export function rumble(strength, duration = 70, trigger = 0) {
   const act = pad.gp?.vibrationActuator, now = performance.now(), s = clamp(strength, 0, 1);
-  if (!act?.playEffect || s < 0.02 || (now < lastBuzz && s < lastStrength)) return;
+  if (!act?.playEffect || !prefs.haptics || s < 0.02 || (now < lastBuzz && s < lastStrength)) return;
   lastBuzz = now + duration; lastStrength = s;
   const fx = { duration, strongMagnitude: s, weakMagnitude: clamp(s * 0.8, 0, 1) };
   const kind = trigger && act.effects?.includes('trigger-rumble') ? 'trigger-rumble' : 'dual-rumble';
@@ -34,6 +34,7 @@ export function rumble(strength, duration = 70, trigger = 0) {
 // Vibration API, but toggling a native switch gives the system's own tap (iOS 18+); it only fires inside a gesture.
 let iosSwitch = null;
 export function haptic(strength, type, ms = 40) {
+  if (!prefs.haptics) return;
   if (type === 'gamepad') return rumble(strength, ms);
   if (type !== 'touch' && type !== 'pen') return;
   if (navigator.vibrate) return navigator.vibrate(Math.round(4 + clamp(strength, 0, 1) * ms));
@@ -47,8 +48,13 @@ export function haptic(strength, type, ms = 40) {
   iosSwitch.click();
 }
 
+export const current = () => sections.find(s => s.getBoundingClientRect().bottom > innerHeight * 0.5);
+export function toggleFullscreen(el) {
+  if (!document.fullscreenEnabled) return; // iPhone Safari only allows video fullscreen
+  document.fullscreenElement ? document.exitFullscreen() : el?.requestFullscreen().catch(() => {});
+}
 function jump(dir) {
-  const i = sections.findIndex(s => s.getBoundingClientRect().bottom > innerHeight * 0.5);
+  const i = sections.indexOf(current());
   sections[clamp(i + dir, 0, sections.length - 1)]?.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth' });
   rumble(0.12, 30);
 }
@@ -57,6 +63,7 @@ export function pollPad(dt) {
   const gp = [...(navigator.getGamepads?.() || [])].find(g => g?.connected) || null;
   pad.gp = gp;
   pad.connected = !!gp;
+  document.documentElement.classList.toggle('has-pad', !!gp);
   if (!gp) { document.documentElement.classList.remove('pad'); return; }
 
   const ax = i => dz(gp.axes[i] || 0), val = i => gp.buttons[i]?.value || 0, hit = i => gp.buttons[i]?.pressed && !prev[i];
@@ -97,6 +104,7 @@ export function pollPad(dt) {
   if (!pad.orbit && pad.ry) scrollBy(0, pad.ry * Math.abs(pad.ry) * 1600 * dt);
   if (hit(12) || hit(4)) jump(-1);
   if (hit(13) || hit(5)) jump(1);
+  if (hit(9)) toggleFullscreen(current());
   prev = gp.buttons.map(b => b.pressed);
 }
 

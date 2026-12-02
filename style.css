@@ -284,6 +284,23 @@ footer .big { font: clamp(2rem, 4.4vw, 4rem)/1.02 var(--serif); color: #f1f2f4; 
   box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.55), inset 3px 4px 6px -2px rgb(255 255 255 / 0.9), inset -4px -6px 10px -4px rgb(16 18 22 / 0.3), 0 10px 22px -8px rgb(16 18 22 / 0.35);
 }
 
+/* ——— Settings ——— */
+.gear { display: grid; place-items: center; width: 34px; height: 34px; flex: none; border: 0; border-radius: 50%; background: transparent; color: var(--ink-2); cursor: pointer; transition: background .25s, rotate .6s var(--ease); }
+.gear:hover { background: rgb(16 18 22 / 0.07); rotate: 60deg; }
+.settings { position: fixed; inset: 72px 12px auto auto; margin: 0; width: min(340px, calc(100vw - 24px)); padding: 20px 22px; border-radius: 24px; color: var(--ink); background-color: rgb(246 247 248 / 0.72); }
+.settings .eyebrow { margin-bottom: 0.8rem; }
+.settings fieldset { border: 0; margin: 0 0 14px; padding: 0; display: flex; flex-wrap: wrap; gap: 4px; }
+.settings legend { font: 10px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); margin-bottom: 6px; }
+.settings fieldset label { position: relative; padding: 7px 12px; border-radius: 999px; font: 11px var(--mono); letter-spacing: .06em; text-transform: uppercase; cursor: pointer; background: rgb(16 18 22 / 0.05); }
+.settings fieldset input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.settings fieldset label:has(:checked) { background: var(--ink); color: var(--paper-hi); }
+.settings fieldset label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.settings .switch { margin: 4px 0 14px; }
+.settings .keys { font-size: 0.8rem; line-height: 1.5; color: var(--ink-2); margin-top: 8px; }
+.settings .keys b { font: 10px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); margin-right: 6px; }
+.pad-only { display: none; }
+.has-pad .pad-only { display: inline; }
+
 /* ——— Gamepad cursor ——— */
 .pad-cursor {
   position: fixed; z-index: 90; left: -18px; top: -18px; width: 36px; height: 36px; border-radius: 50%; pointer-events: none;
@@ -295,6 +312,9 @@ footer .big { font: clamp(2rem, 4.4vw, 4rem)/1.02 var(--serif); color: #f1f2f4; 
 .defs { position: absolute; width: 0; height: 0; overflow: hidden; }
 
 /* ——— Preferences ——— */
+/* the Motion setting can reduce motion even where the system doesn't */
+html.reduce-motion { scroll-behavior: auto; }
+html.reduce-motion *, html.reduce-motion *::before, html.reduce-motion *::after { animation: none !important; transition-duration: 0.01ms !important; }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   *, *::before, *::after { animation: none !important; transition-duration: 0.01ms !important; }

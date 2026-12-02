@@ -2,8 +2,21 @@
 import * as THREE from 'three';
 
 const mq = matchMedia('(prefers-reduced-motion: reduce)');
-export let reduced = mq.matches;
-mq.addEventListener('change', e => (reduced = e.matches));
+// Visitor settings, remembered between visits. motion: system | reduce | full; quality: auto | high | battery
+export const prefs = { haptics: true, quality: 'auto', motion: 'system' };
+try { Object.assign(prefs, JSON.parse(localStorage.getItem('techdemo-prefs') || '{}')); } catch {} // storage can be blocked
+export let reduced;
+const applyMotion = () => {
+  reduced = prefs.motion === 'reduce' || (prefs.motion === 'system' && mq.matches);
+  document.documentElement.classList.toggle('reduce-motion', reduced);
+};
+applyMotion();
+mq.addEventListener('change', applyMotion);
+export function setPref(key, value) {
+  prefs[key] = value;
+  try { localStorage.setItem('techdemo-prefs', JSON.stringify(prefs)); } catch {}
+  applyMotion();
+}
 
 export const quality = { scale: 1 }; // lowered by the main loop when frames run long
 export const clamp = (v, a, b) => Math.min(b, Math.max(a, v));

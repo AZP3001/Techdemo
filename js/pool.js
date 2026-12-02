@@ -296,9 +296,18 @@ export function pool(section) {
     const k = { ArrowLeft: [-1.6, 0], ArrowRight: [1.6, 0], ArrowUp: [0, 0.9], ArrowDown: [0, -0.9] }[e.key];
     if (k) { vTheta += k[0]; vPhi += k[1]; e.preventDefault(); }
     if (e.key === ' ') { dropBall(); e.preventDefault(); }
+    if (e.key === 'r' || e.key === 'R') { reset(); e.preventDefault(); }
     if (e.key === 'Enter') { drop(0, 0, 0.12, -0.05); e.preventDefault(); }
   });
 
+  // put everything back: balls home, water still
+  function reset() {
+    balls.forEach((b, i) => { const a = (i / balls.length) * Math.PI * 2 + 0.6; b.p.set(Math.cos(a) * 0.45, 0.6 + i * 0.15, Math.sin(a) * 0.45); b.v.set(0, 0, 0); });
+    renderer.setClearColor(0x000000, 0); // flat water is height 0, not the page colour
+    for (const rt of [simA, simB]) { renderer.setRenderTarget(rt); renderer.clear(); }
+    renderer.setRenderTarget(null);
+    renderer.setClearColor(PAPER, 1);
+  }
   function dropBall() {
     const b = balls.find(o => o !== grabbed && o.p.y < 0.2) || balls.find(o => o !== grabbed);
     b.p.set((Math.random() - 0.5) * 1.2, 0.9, (Math.random() - 0.5) * 1.2); b.v.set(0, 0, 0);
@@ -367,6 +376,7 @@ export function pool(section) {
       if (pad.orbit === section) {
         vTheta += pad.rx * dt * 6; vPhi -= pad.ry * dt * 4;
         if (pad.hits[2]) dropBall();                                    // X: drop a ball in from above
+        if (pad.hits[1]) { reset(); rumble(0.3, 60); }                  // B: start over
         if (pad.hits[3]) { const r = section.getBoundingClientRect(); aim((pad.x - r.left) / r.width, (pad.y - r.top) / r.height); // Y: a big wave under the cursor
           if (ray.ray.intersectPlane(water, hit) && Math.abs(hit.x) < 1 && Math.abs(hit.z) < 1) { drop(hit.x, hit.z, 0.14, -0.06); rumble(0.5, 120); } }
       }

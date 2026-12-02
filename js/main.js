@@ -1,7 +1,7 @@
 // One render loop for the whole page, locked to 60 fps: stages start when they come near the viewport, only
 // visible ones draw, and resolution drops if frames run long.
-import { quality } from './common.js';
-import { pollPad } from './pad.js';
+import { quality, prefs, setPref } from './common.js';
+import { pollPad, haptic, current, toggleFullscreen } from './pad.js';
 import { liquidGlass, droplet } from './liquidglass.js';
 import { prism } from './prism.js';
 import { liquid } from './liquid.js';
@@ -58,9 +58,12 @@ document.querySelectorAll('main > section').forEach(s => navIO.observe(s));
 
 let tick = performance.now(), last = tick, slow = 0, owed = 0;
 const pinned = new URLSearchParams(location.search).has('hq'); // ?hq keeps full resolution (recordings, screenshots)
-const STEP = 1000 / 60;
+// Quality: auto adapts, high pins full resolution, battery renders at 30 fps and 60% resolution
+const applyQuality = () => (quality.scale = prefs.quality === 'battery' ? 0.6 : 1);
+applyQuality();
 requestAnimationFrame(function loop(now) {
   requestAnimationFrame(loop);
+  const STEP = prefs.quality === 'battery' ? 1000 / 30 : 1000 / 60;
   // 60 fps on every display: on 90/120/144 Hz screens extra refreshes are skipped (2 ms slack absorbs timer jitter)
   owed += now - tick;
   tick = now;
@@ -71,7 +74,33 @@ requestAnimationFrame(function loop(now) {
   pollPad(dt);
   // adaptive resolution: sustained long frames step the render scale down (never back up, to avoid flicker)
   slow = dt > 1 / 45 ? slow + 1 : Math.max(0, slow - 0.5);
-  if (slow > 45 && quality.scale > 0.75 && !pinned) { quality.scale -= 0.15; slow = 0; } // floor 0.7: never visibly soft
+  if (slow > 45 && quality.scale > 0.75 && !pinned && prefs.quality === 'auto') { quality.scale -= 0.15; slow = 0; } // floor 0.7: never visibly soft
   for (const d of demos) if (d.visible) d.frame(now / 1000, dt);
 });
 document.documentElement.classList.add('ready');
+
+// Settings panel (a native popover): every choice applies at once and is remembered
+const panel = document.getElementById('settings');
+if (!panel?.togglePopover) { panel?.remove(); document.querySelector('.gear')?.remove(); } // shortcut: no settings UI before popover support (Safari 17 / Chrome 114)
+for (const input of panel?.querySelectorAll('input[name]') || []) {
+  input.checked = input.type === 'checkbox' ? prefs[input.name] : prefs[input.name] === input.value;
+  input.addEventListener('change', () => {
+    setPref(input.name, input.type === 'checkbox' ? input.checked : input.value);
+    if (input.name === 'quality') applyQuality();
+    if (input.name === 'haptics' && input.checked) { haptic(0.5, 'touch', 40); haptic(0.5, 'gamepad', 80); } // a taste of what you turned on
+  });
+}
+
+// Keyboard: 1–8 jump to a section (and focus its scene), F toggles fullscreen, ? opens settings
+const stages = [...document.querySelectorAll('main > section')];
+addEventListener('keydown', e => {
+  if (e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.('input, textarea, select, [contenteditable]')) return;
+  const n = +e.key;
+  if (n >= 1 && n <= stages.length) {
+    stages[n - 1].scrollIntoView({ behavior: document.documentElement.classList.contains('reduce-motion') ? 'auto' : 'smooth' });
+    stages[n - 1].querySelector('canvas[tabindex]')?.focus({ preventScroll: true });
+  } else if (e.key === 'f' || e.key === 'F') toggleFullscreen(e.target.closest?.('main > section') || current());
+  else if (e.key === '?') panel?.togglePopover?.();
+  else return;
+  e.preventDefault();
+});

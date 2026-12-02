@@ -25,6 +25,7 @@
     <nav aria-label="Sections">
       <a href="#prism">Prism</a><a href="#liquid">Liquid</a><a href="#pool">Pool</a><a href="#bubbles">Bubbles</a><a href="#ink">Ink</a><a href="#glass">Glass</a><a href="#field">Field</a><a href="#input">Input</a>
     </nav>
+    <button class="gear" type="button" popovertarget="settings" aria-label="Settings" title="Settings (?)"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.6" d="M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4Zm7.4-3.2c0-.5 0-1-.1-1.4l2-1.6-2-3.4-2.4 1a7.3 7.3 0 0 0-2.4-1.4L14 2.6h-4l-.4 2.6c-.9.3-1.7.8-2.4 1.4l-2.4-1-2 3.4 2 1.6a7.5 7.5 0 0 0 0 2.8l-2 1.6 2 3.4 2.4-1c.7.6 1.5 1.1 2.4 1.4l.4 2.6h4l.4-2.6c.9-.3 1.7-.8 2.4-1.4l2.4 1 2-3.4-2-1.6c.1-.4.1-.9.1-1.4Z"/></svg></button>
     <ul class="chips" aria-hidden="true">
       <li data-chip="mouse">mouse</li><li data-chip="pen">pen</li><li data-chip="touch">touch</li><li data-chip="keyboard">keys</li><li data-chip="gamepad">pad</li>
     </ul>
@@ -37,7 +38,7 @@
         <p class="eyebrow">01 — Prism</p>
         <h1 id="prism-title">Light, <em>bent</em><br>in real time.</h1>
         <p class="lede">Everything on this page is computed live in your browser. No video, no pre-rendered images — glass that splits light into its spectrum, water that remembers your touch, ink that feels your pen.</p>
-        <p id="prism-help" class="hint">Move closer and it reaches for you · drag to spin · press harder to bend more light · arrow keys or right stick to orbit</p>
+        <p id="prism-help" class="hint">Move closer and it reaches for you · drag to spin · press harder to bend more light · arrow keys orbit<span class="pad-only"> · right stick orbits</span></p>
       </div>
       <a class="scroll-cue" href="#liquid">Scroll<span aria-hidden="true"></span></a>
     </section>
@@ -48,7 +49,7 @@
         <p class="eyebrow">02 — Liquid</p>
         <h2 id="liquid-title">Water that <em>remembers</em> your touch.</h2>
         <p>A wave equation solved on your GPU 120 times a second. Every finger, pen and cursor disturbs it: pressure sets the force, contact size the drop. The surface bends the floor beneath it — each wavelength by a slightly different angle — and focuses light into caustics.</p>
-        <p id="liquid-help" class="hint">Drag across · tap to splash · Space for rain · controller: A or right trigger</p>
+        <p id="liquid-help" class="hint">Drag across · tap to splash · Space for rain<span class="pad-only"> · A or RT to splash</span></p>
       </div>
     </section>
 
@@ -58,7 +59,7 @@
         <p class="eyebrow">03 — Pool</p>
         <h2 id="pool-title">A tank of water you can <em>play</em> in.</h2>
         <p>Grab a ball and drop it in. The surface is simulated on your GPU, and every pixel of it traces its own rays — down through the water to the tiles, up to the sky — while the light the ripples gather lands on the floor as real caustics.</p>
-        <p id="pool-help" class="hint">Drag a ball to move it · let go above the water to drop it · lean on a pen to push it under · drag the water for waves · drag the deck to orbit · Space drops a ball, arrows orbit · controller: A grabs, RT pushes under, LT lifts, X drops a ball, Y makes a wave, right stick orbits</p>
+        <p id="pool-help" class="hint">Drag a ball, let go to drop it · lean on a pen to push it under · drag the water for waves, the deck to orbit · Space drops a ball, R resets<span class="pad-only"> · A grabs, RT pushes under, LT lifts, X drops, Y waves, B resets</span></p>
       </div>
     </section>
 
@@ -68,7 +69,7 @@
         <p class="eyebrow">04 — Bubbles</p>
         <h2 id="bubbles-title">Colour from <em>nothing</em> but a film of soap.</h2>
         <p>A soap film is a few hundred nanometres thick. Light reflecting off its front and back interferes, and the thickness decides which wavelengths survive — so the colours swirl as the film drains. Every bubble here is that physics, rendered per pixel.</p>
-        <p id="bubbles-help" class="hint">Tap a bubble to pop it · tap the air to blow a new one · sweep through to push them · tilt your phone · Space pops, arrows or right stick blow</p>
+        <p id="bubbles-help" class="hint">Tap a bubble to pop it · tap the air to blow a new one · sweep through to push them · tilt your phone · Space pops, arrows blow<span class="pad-only"> · right stick blows</span></p>
       </div>
     </section>
 
@@ -81,7 +82,7 @@
         <div class="seg glass" role="group" aria-label="Fluid">
           <button type="button" data-mode="ink" aria-pressed="true">Ink</button><button type="button" data-mode="smoke" aria-pressed="false">Smoke</button><button type="button" data-clear>Clear</button>
         </div>
-        <p id="ink-help" class="hint">Drag to pour · press harder for more · hover to stir · every finger pours its own colour · Space drips ink · right stick sends a current</p>
+        <p id="ink-help" class="hint">Drag to pour · press harder for more · hover to stir · every finger pours its own colour · Space drips ink<span class="pad-only"> · right stick sends a current</span></p>
       </div>
     </section>
 
@@ -114,7 +115,7 @@
         <p class="eyebrow">07 — Field</p>
         <h2 id="field-title">A hundred thousand points, <em>one</em> gesture.</h2>
         <p>Every point is placed by the GPU each frame — pouring from a sphere into a trefoil knot into the Lorenz attractor — and pushed aside by a ray cast from your pointer.</p>
-        <p id="field-help" class="hint">Hover to part · press harder to push · click, tap, Enter or A to morph · drag or right stick to orbit · LT pulls, RT pushes</p>
+        <p id="field-help" class="hint">Hover to part · press harder to push · click, tap or Enter to morph · drag to orbit<span class="pad-only"> · A morphs, right stick orbits, LT pulls, RT pushes</span></p>
       </div>
     </section>
 
@@ -166,6 +167,19 @@
       <p class="controls"><b>Controller</b> Left stick: cursor · A / RT: press (analog) · Right stick: orbit or scroll · LB/RB or D-pad: previous / next section</p>
     </div>
   </footer>
+
+  <div id="settings" class="settings glass" popover aria-label="Settings">
+    <p class="eyebrow">Settings</p>
+    <fieldset><legend>Quality</legend>
+      <label><input type="radio" name="quality" value="auto">Auto</label><label><input type="radio" name="quality" value="high">High</label><label><input type="radio" name="quality" value="battery">Battery</label>
+    </fieldset>
+    <fieldset><legend>Motion</legend>
+      <label><input type="radio" name="motion" value="system">System</label><label><input type="radio" name="motion" value="reduce">Reduced</label><label><input type="radio" name="motion" value="full">Full</label>
+    </fieldset>
+    <label class="control switch"><input type="checkbox" role="switch" name="haptics"><span aria-hidden="true"></span>Haptics (phone &amp; controller)</label>
+    <p class="keys"><b>Keys</b> 1–8 sections · F fullscreen · ? settings · arrows orbit · Space / Enter act</p>
+    <p class="keys"><b>Controller</b> left stick cursor · A press · RT pressure · right stick orbit · LB/RB sections · Start fullscreen</p>
+  </div>
 
   <div class="pad-cursor" aria-hidden="true"></div>
   <div class="droplet" aria-hidden="true"></div>
