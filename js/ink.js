@@ -28,6 +28,16 @@ const sprites = Array.from({ length: LEVELS }, (_, i) => {
   return c;
 });
 
+// The eraser: a soft-edged disc, so rubbed-out glass slopes away instead of breaking off in a cliff
+const rubber = (() => {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const ctx = c.getContext('2d'), g = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+  g.addColorStop(0, '#000'); g.addColorStop(0.72, '#000'); g.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, 64, 64);
+  return c;
+})();
+
 const GLASS = /* glsl */ `
 uniform sampler2D uH, uT; uniform vec2 uRes;
 varying vec2 vUv;
@@ -134,6 +144,25 @@ export function ink(section) {
     dirty = true;
   }
 
+  // rub out: flatten the glass and lift its tint (S Pen side button, a pen's eraser end, or the Erase toggle)
+  function rub(a, b, pressure) {
+    const r = 9 + pressure * 16, d = Math.hypot(b.x - a.x, b.y - a.y), steps = Math.max(1, Math.ceil(d / (r * 0.35)));
+    hx.globalCompositeOperation = 'source-over';
+    tx.globalCompositeOperation = 'destination-out';
+    for (let i = 1; i <= steps; i++) {
+      const x = a.x + ((b.x - a.x) * i) / steps, y = a.y + ((b.y - a.y) * i) / steps;
+      hx.drawImage(rubber, (x - r) * K, (y - r) * K, r * 2 * K, r * 2 * K);
+      tx.drawImage(rubber, (x - r) / 2, (y - r) / 2, r, r);
+    }
+    hx.globalCompositeOperation = 'lighten';
+    tx.globalCompositeOperation = 'source-over';
+    dirty = true;
+  }
+  const eraseBtn = section.querySelector('.erase');
+  let eraseMode = false;
+  eraseBtn?.addEventListener('click', () => { eraseMode = !eraseMode; eraseBtn.setAttribute('aria-pressed', eraseMode); });
+  const erasing = e => eraseMode || (e.pointerType === 'pen' && (e.buttons & 34) !== 0); // 2: barrel button, 32: eraser end
+
   canvas.addEventListener('pointerdown', e => {
     resize();
     if (e.isTrusted) canvas.setPointerCapture(e.pointerId);
@@ -141,9 +170,10 @@ export function ink(section) {
     // clear glass for pens and mice; each finger pours its own tinted glass
     const color = e.pointerType === 'touch' ? `oklch(0.66 0.16 ${(fingers * 67 + 230) % 360})` : e.pointerType === 'gamepad' ? '#4f6ef0' : null;
     const p = nib(e);
-    strokes.set(e.pointerId, { color, p });
-    effect('press', 0.2 + e.pressure * 0.6, e.pointerType); // the nib touching down: harder pressed, harder felt
-    segment(strokes.get(e.pointerId), p, p);
+    const erase = erasing(e);
+    strokes.set(e.pointerId, { color, p, erase });
+    effect(erase ? 'grab' : 'press', 0.2 + e.pressure * 0.6, e.pointerType); // the nib touching down: harder pressed, harder felt
+    if (erase) rub(p, p, e.pressure || 0.5); else segment(strokes.get(e.pointerId), p, p);
     last = e; changed = true;
   });
   canvas.addEventListener('pointermove', e => {
@@ -154,16 +184,19 @@ export function ink(section) {
     const s = strokes.get(e.pointerId);
     // paper under the nib: every coalesced sample counts toward the ridges; the grain bites harder with pressure
     if (s) feel(e.pointerId, evs.reduce((d, ev, i) => d + Math.hypot(ev.clientX - (i ? evs[i - 1].clientX : s.cx ?? ev.clientX), ev.clientY - (i ? evs[i - 1].clientY : s.cy ?? ev.clientY)), 0),
-      Math.max(e.timeStamp - (s.ct ?? e.timeStamp - 16), 1), e.pressure || 0.5, SURFACES.paper, e.pointerType);
+      Math.max(e.timeStamp - (s.ct ?? e.timeStamp - 16), 1), e.pressure || 0.5, s.erase ? SURFACES.rubber : SURFACES.paper, e.pointerType);
     if (s) { s.cx = e.clientX; s.cy = e.clientY; s.ct = e.timeStamp; }
     if (s) for (const ev of evs) {
       const p = nib(ev, s.p);
-      segment(s, s.p, p); s.p = p;
+      if (s.erase) rub(s.p, p, ev.pressure || 0.5); else segment(s, s.p, p);
+      s.p = p;
     }
     // hover preview of the nib (mouse and hovering pens)
     if (e.pointerType !== 'touch') {
       const p = s?.p || nib(e.pointerType === 'pen' ? { ...pick(e), pressure: 0.35 } : e);
-      cursor.style.cssText = `opacity:1;width:${p.rx * 2}px;height:${p.ry * 2}px;transform:translate(${p.x}px,${p.y}px) translate(-50%,-50%) rotate(${p.rot}rad)`;
+      const er = erasing(e), size = er ? 18 + (e.pressure || 0.35) * 32 : 0;
+      cursor.classList.toggle('erasing', er);
+      cursor.style.cssText = `opacity:1;width:${er ? size : p.rx * 2}px;height:${er ? size : p.ry * 2}px;transform:translate(${p.x}px,${p.y}px) translate(-50%,-50%) rotate(${er ? 0 : p.rot}rad)`;
     }
   });
   const end = e => { if (strokes.has(e.pointerId)) effect('release', 0.3 + (last?.pressure || 0) * 0.4, e.pointerType); endFeel(e.pointerId); strokes.delete(e.pointerId); if (e.pointerType === 'touch') fingers = Math.max(0, fingers - 1); last = e; changed = true; };

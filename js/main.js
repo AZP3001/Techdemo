@@ -33,6 +33,16 @@ const near = new IntersectionObserver(es => es.forEach(e => {
 }), { rootMargin: '100% 0px' });
 for (const id in inits) near.observe(document.getElementById(id));
 
+// A fullscreen button on every scene, for phones and tablets without an F key (iPhone only allows video fullscreen)
+if (document.fullscreenEnabled) for (const stage of document.querySelectorAll('main > section.stage')) {
+  const b = Object.assign(document.createElement('button'), { className: 'fs glass', type: 'button', title: 'Fullscreen (F)' });
+  b.setAttribute('aria-label', 'Fullscreen');
+  b.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>';
+  b.addEventListener('click', () => toggleFullscreen(stage));
+  stage.append(b);
+}
+addEventListener('fullscreenchange', () => document.querySelectorAll('.fs').forEach(b => b.setAttribute('aria-label', document.fullscreenElement ? 'Exit fullscreen' : 'Fullscreen')));
+
 // Every pane on the page is liquid glass (refractive rims in Chromium, frosted elsewhere)
 for (const el of document.querySelectorAll('.glass')) liquidGlass(el, el.classList.contains('nav') ? { bevel: 16, strength: 26 } : { bevel: 30, strength: 52 });
 const drop = droplet();
@@ -50,7 +60,7 @@ const links = new Map([...document.querySelectorAll('.nav a[href^="#"]')].map(a 
 const navList = document.querySelector('.nav nav');
 const navIO = new IntersectionObserver(es => es.forEach(e => {
   if (!e.isIntersecting) return;
-  effect('detent', 0.5); // a section settling into view
+  effect('detent', 0.5, undefined, true); // a section settling into view (felt, not heard)
   links.forEach((a, id) => (id === e.target.id ? a.setAttribute('aria-current', 'true') : a.removeAttribute('aria-current')));
   const a = links.get(e.target.id); // on narrow screens the nav scrolls: keep the current section's link in view
   if (a && navList.scrollWidth > navList.clientWidth) navList.scrollTo({ left: a.offsetLeft - (navList.clientWidth - a.offsetWidth) / 2, behavior: 'smooth' });
@@ -76,13 +86,16 @@ requestAnimationFrame(function loop(now) {
   // adaptive resolution: sustained long frames step the render scale down (never back up, to avoid flicker)
   slow = dt > 1 / 45 ? slow + 1 : Math.max(0, slow - 0.5);
   if (slow > 45 && quality.scale > 0.75 && !pinned && prefs.quality === 'auto') { quality.scale -= 0.15; slow = 0; } // floor 0.7: never visibly soft
-  for (const d of demos) if (d.visible) d.frame(now / 1000, dt);
+  for (const d of demos) {
+    if (!d.visible || d.broken) continue;
+    try { d.frame(now / 1000, dt); } catch (err) { d.broken = true; console.warn('a scene stopped after an error; the rest keep running', err); } // one failing scene never takes the page down
+  }
 });
 document.documentElement.classList.add('ready');
 
 // Settings panel (a native popover): every choice applies at once and is remembered
 const panel = document.getElementById('settings');
-if (!panel?.togglePopover) { panel?.remove(); document.querySelector('.gear')?.remove(); } // shortcut: no settings UI before popover support (Safari 17 / Chrome 114)
+if (!panel?.togglePopover) { panel?.remove(); document.querySelector('.gear[popovertarget]')?.remove(); } // shortcut: no settings UI before popover support (Safari 17 / Chrome 114)
 for (const input of panel?.querySelectorAll('input[name]') || []) {
   if (input.type === 'range') { input.value = prefs[input.name] ?? 1; input.style.setProperty('--fill', `${((input.value - input.min) / (input.max - input.min)) * 100}%`); }
   else input.checked = input.type === 'checkbox' ? prefs[input.name] : prefs[input.name] === input.value;
@@ -91,6 +104,7 @@ for (const input of panel?.querySelectorAll('input[name]') || []) {
     if (input.type === 'range') { input.style.setProperty('--fill', `${((input.value - input.min) / (input.max - input.min)) * 100}%`); effect('click', 0.6, pad.connected ? 'gamepad' : 'touch'); }
     if (input.name === 'quality') applyQuality();
     if (input.name === 'haptics' && input.checked) { effect('click', 0.6); effect('click', 0.6, 'gamepad'); } // a taste of what you turned on
+    if (input.name === 'sound') syncSound();
   });
 }
 
@@ -114,7 +128,7 @@ addEventListener('input', e => { if (e.target.type === 'range' && e.target.name 
 
 // Scrolling is a finely notched wheel: a soft tick every 64 px, so a fling ticks fast and slows with it
 let notch = scrollY;
-addEventListener('scroll', () => { if (Math.abs(scrollY - notch) > 64) { notch = scrollY; effect('tick', 0.25); } }, { passive: true });
+addEventListener('scroll', () => { if (Math.abs(scrollY - notch) > 64) { notch = scrollY; effect('tick', 0.25, undefined, true); } }, { passive: true }); // felt, not heard
 
 // Test button in settings: says whether the browser supports, blocks or sends vibration
 document.getElementById('buzz-test')?.addEventListener('click', () => {
@@ -125,3 +139,13 @@ document.getElementById('buzz-test')?.addEventListener('click', () => {
     ? 'Sent. Felt nothing? Your phone is muting it: leave Mute mode, raise Settings › Sounds and vibration › Vibration intensity, or turn off Do not disturb.'
     : 'Blocked by the browser. Tap the page once, then try again.';
 });
+
+// Sound: the speaker in the nav and the switch in Settings are the same setting
+const speaker = document.querySelector('.snd');
+function syncSound() {
+  speaker?.setAttribute('aria-pressed', prefs.sound);
+  const sw = panel?.querySelector('input[name=sound]');
+  if (sw) sw.checked = prefs.sound;
+}
+speaker?.addEventListener('click', () => { setPref('sound', !prefs.sound); syncSound(); if (prefs.sound) effect('plip', 0.6, undefined); });
+syncSound();

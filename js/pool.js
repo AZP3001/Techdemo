@@ -234,6 +234,40 @@ export function pool(section) {
       }`,
   }));
   scene.add(deck);
+  // Spray: droplets a splash throws up; each one that falls back makes its own little ripple
+  const SPRAY = 420, sp = new Float32Array(SPRAY * 3), sv = new Float32Array(SPRAY * 3), sl = new Float32Array(SPRAY);
+  const sprayGeo = new THREE.BufferGeometry();
+  sprayGeo.setAttribute('position', new THREE.BufferAttribute(sp, 3).setUsage(THREE.DynamicDrawUsage));
+  sprayGeo.setAttribute('life', new THREE.BufferAttribute(sl, 1).setUsage(THREE.DynamicDrawUsage));
+  const spray = new THREE.Points(sprayGeo, new THREE.ShaderMaterial({
+    uniforms: { uScale: { value: 16 } }, transparent: true, depthWrite: false,
+    vertexShader: 'attribute float life; uniform float uScale; varying float vL; void main(){ vL = life; vec4 mv = modelViewMatrix*vec4(position, 1.0); gl_Position = projectionMatrix*mv; gl_PointSize = life > 0.0 ? uScale*(0.55 + 0.45*life)/-mv.z : 0.0; }',
+    // a bead of water: clear, with a bright glint toward the sun
+    fragmentShader: 'varying float vL; void main(){ vec2 q = gl_PointCoord*2.0 - 1.0; float r = dot(q, q); if (r > 1.0) discard; vec3 c = mix(vec3(0.74, 0.88, 0.95), vec3(1.0), smoothstep(0.7, 0.0, length(q - vec2(-0.35, -0.35)))); gl_FragColor = vec4(c, (1.0 - r*r)*0.85); }',
+  }));
+  spray.frustumCulled = false;
+  scene.add(spray);
+  let sprayAt = 0;
+  function throwSpray(x, z, r, speed, n) {
+    for (let k = 0; k < n; k++) {
+      const i = sprayAt++ % SPRAY, a = Math.random() * Math.PI * 2, out = 0.3 + Math.random() * 0.9;
+      sp.set([x + Math.cos(a) * r, 0.01, z + Math.sin(a) * r], i * 3);
+      sv.set([Math.cos(a) * out * speed * 0.35, (0.5 + Math.random()) * speed * 0.5, Math.sin(a) * out * speed * 0.35], i * 3);
+      sl[i] = 1;
+    }
+  }
+  function flySpray(dt) {
+    for (let i = 0; i < SPRAY; i++) {
+      if (sl[i] <= 0) continue;
+      sv[i * 3 + 1] -= 4.5 * dt;
+      for (let k = 0; k < 3; k++) sp[i * 3 + k] += sv[i * 3 + k] * dt;
+      sl[i] = Math.max(0.01, sl[i] - dt * 0.6);
+      const x = sp[i * 3], y = sp[i * 3 + 1], z = sp[i * 3 + 2], inside = Math.abs(x) < 1 && Math.abs(z) < 1;
+      if (y < (inside ? 0 : RIM) && sv[i * 3 + 1] < 0) { if (inside) drop(x, z, 0.025, -0.0035); sl[i] = 0; } // lands: a ripple, or gone on the deck
+    }
+    sprayGeo.attributes.position.needsUpdate = sprayGeo.attributes.life.needsUpdate = true;
+  }
+
   const balls = BALLS.map((b, i) => {
     const m = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 32), new THREE.ShaderMaterial({ vertexShader: POS, fragmentShader: `${SCENE}\nuniform int uIndex; varying vec3 vPos; void main(){ gl_FragColor = vec4(ball(vPos, uIndex), 1.0); }`, uniforms: { ...shared, uIndex: { value: i } } }));
     m.scale.setScalar(b.r);
@@ -282,6 +316,7 @@ export function pool(section) {
       } else if (ray.ray.intersectPlane(water, hit) && Math.abs(hit.x) < 1 && Math.abs(hit.z) < 1) {
         mode = 'water';
         drop(hit.x, hit.z, 0.06, -(0.012 + c.pressure * 0.02));
+        throwSpray(hit.x, hit.z, 0.03, 1 + c.pressure * 1.2, 6 + Math.round(c.pressure * 8));
         effect('plip', 0.3 + c.pressure * 0.5, c.type);
       } else mode = pad_ ? null : 'orbit'; // the right stick orbits for controllers
     },
@@ -326,7 +361,10 @@ export function pool(section) {
         b.p[ax] = Math.sign(b.p[ax]) * (1 - b.r); b.v[ax] *= -0.45;
       }
       if (b.p.y < -1 + b.r) { b.p.y = -1 + b.r; b.v.y *= -0.3; }
-      if (wasAbove && b.p.y <= 0 && b.v.y < -1.2) effect(b.v.y < -3 ? 'thud' : 'splash', Math.min(1, -b.v.y / 4), pad.connected ? 'gamepad' : who); // splash
+      if (wasAbove && b.p.y <= 0 && b.v.y < -1.2) { // splash: felt, heard and thrown
+        effect(b.v.y < -3 ? 'thud' : 'splash', Math.min(1, -b.v.y / 4), pad.connected ? 'gamepad' : who);
+        throwSpray(b.p.x, b.p.z, b.r * 0.9, -b.v.y, Math.round(10 + 34 * Math.min(1, -b.v.y / 4) * (b.r / 0.2)));
+      }
     }
     for (let i = 0; i < balls.length; i++) for (let j = i + 1; j < balls.length; j++) {
       const a = balls[i], b = balls[j], d = target.copy(b.p).sub(a.p), len = d.length(), min = a.r + b.r;
@@ -392,6 +430,8 @@ export function pool(section) {
       camera.lookAt(0, -0.3, 0);
 
       // simulate: balls move, water answers, one step per 60 Hz frame
+      spray.material.uniforms.uScale.value = 15 * renderer.getPixelRatio() * Math.min(1.4, canvas.clientHeight / 800 + 0.3);
+      flySpray(Math.min(dt, 1 / 30));
       const steps = clamp(Math.round(dt * 60), 1, 3);
       for (let s = 0; s < steps; s++) {
         balls.forEach((b, i) => old[i].copy(now[i]));

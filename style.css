@@ -244,6 +244,9 @@ html.clear-glass .refract { -webkit-backdrop-filter: blur(0.4px) var(--refract) 
 .ink { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: none; }
 .ink-cursor { position: absolute; left: 0; top: 0; border: 1px solid rgb(16 18 22 / 0.55); border-radius: 50%; pointer-events: none; opacity: 0; transition: opacity .2s; }
 .surface-label { position: absolute; left: 22px; top: 20px; color: var(--ink-3); pointer-events: none; }
+.erase { position: absolute; right: 92px; top: 14px; padding: 9px 14px; border-radius: 999px; color: var(--ink); cursor: pointer; font: 11.5px var(--mono); letter-spacing: .08em; text-transform: uppercase; }
+.erase[aria-pressed="true"] { background: var(--ink); color: var(--paper-hi); }
+.ink-cursor.erasing { border-style: dashed; border-color: rgb(16 18 22 / 0.7); }
 .clear { position: absolute; right: 14px; top: 14px; padding: 9px 14px; border-radius: 999px; color: var(--ink); cursor: pointer; }
 .clear:hover { background-color: rgb(255 255 255 / 0.7); }
 
@@ -284,9 +287,19 @@ footer .big { font: clamp(2rem, 4.4vw, 4rem)/1.02 var(--serif); color: #f1f2f4; 
   box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.55), inset 3px 4px 6px -2px rgb(255 255 255 / 0.9), inset -4px -6px 10px -4px rgb(16 18 22 / 0.3), 0 10px 22px -8px rgb(16 18 22 / 0.35);
 }
 
+/* ——— Fullscreen button on each scene ——— */
+.fs { position: absolute; z-index: 2; right: max(14px, env(safe-area-inset-right)); bottom: max(14px, env(safe-area-inset-bottom)); width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%; color: var(--ink); cursor: pointer; opacity: 0.8; transition: opacity .25s, scale .25s var(--ease); }
+.fs:hover, .fs:focus-visible { opacity: 1; scale: 1.06; }
+.dark .fs { color: #e9ecef; }
+.stage:fullscreen { min-height: 100vh; }
+
 /* ——— Settings ——— */
 .gear { display: grid; place-items: center; width: 34px; height: 34px; flex: none; border: 0; border-radius: 50%; background: transparent; color: var(--ink-2); cursor: pointer; transition: background .25s, rotate .6s var(--ease); }
 .gear:hover { background: rgb(16 18 22 / 0.07); rotate: 60deg; }
+.snd:hover { rotate: 0deg; }
+.snd .waves, .snd[aria-pressed="true"] .mute { display: none; }
+.snd[aria-pressed="true"] .waves { display: inline; }
+.snd[aria-pressed="true"] { color: var(--ink); background: rgb(16 18 22 / 0.07); }
 .settings { position: fixed; inset: 72px 12px auto auto; margin: 0; width: min(340px, calc(100vw - 24px)); padding: 20px 22px; border-radius: 24px; color: var(--ink); background-color: rgb(246 247 248 / 0.72); }
 .settings .eyebrow { margin-bottom: 0.8rem; }
 .settings fieldset { border: 0; margin: 0 0 14px; padding: 0; display: flex; flex-wrap: wrap; gap: 4px; }

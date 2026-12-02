@@ -25,6 +25,7 @@
     <nav aria-label="Sections">
       <a href="#prism">Prism</a><a href="#liquid">Liquid</a><a href="#pool">Pool</a><a href="#bubbles">Bubbles</a><a href="#ink">Ink</a><a href="#glass">Glass</a><a href="#field">Field</a><a href="#input">Input</a>
     </nav>
+    <button class="gear snd" type="button" aria-pressed="false" aria-label="Sound" title="Sound"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path class="waves" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11"/><path class="mute" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" d="m16 9.5 5 5m0-5-5 5"/></svg></button>
     <button class="gear" type="button" popovertarget="settings" aria-label="Settings" title="Settings (?)"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.6" d="M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4Zm7.4-3.2c0-.5 0-1-.1-1.4l2-1.6-2-3.4-2.4 1a7.3 7.3 0 0 0-2.4-1.4L14 2.6h-4l-.4 2.6c-.9.3-1.7.8-2.4 1.4l-2.4-1-2 3.4 2 1.6a7.5 7.5 0 0 0 0 2.8l-2 1.6 2 3.4 2.4-1c.7.6 1.5 1.1 2.4 1.4l.4 2.6h4l.4-2.6c.9-.3 1.7-.8 2.4-1.4l2.4 1 2-3.4-2-1.6c.1-.4.1-.9.1-1.4Z"/></svg></button>
     <ul class="chips" aria-hidden="true">
       <li data-chip="mouse">mouse</li><li data-chip="pen">pen</li><li data-chip="touch">touch</li><li data-chip="keyboard">keys</li><li data-chip="gamepad">pad</li>
@@ -124,7 +125,7 @@
         <header class="section-head">
           <p class="eyebrow">08 — Input</p>
           <h2 id="input-title">Your hands, <em>measured</em>.</h2>
-          <p>Draw with liquid glass. Pens report pressure, tilt and twist; fingers report their contact size; controllers report every axis — and every sample becomes a bead of glass that bends the paper beneath it. This is what your browser hears, live.</p>
+          <p>Draw with liquid glass. Pens report pressure, tilt and twist; fingers report their contact size; controllers report every axis — and every sample becomes a bead of glass that bends the paper beneath it. Hold the S Pen's button (or turn on Erase) to rub it out. This is what your browser hears, live.</p>
         </header>
         <div class="lab">
           <div class="surface glass">
@@ -132,6 +133,7 @@
             <div class="ink-cursor" aria-hidden="true"></div>
             <span class="surface-label" aria-hidden="true">Draw here</span>
             <button class="clear glass" type="button">Clear</button>
+            <button class="erase glass" type="button" aria-pressed="false">Erase</button>
           </div>
           <div class="readout glass" aria-live="off">
             <dl>
@@ -160,7 +162,8 @@
       <p class="big">All colour on this page is made by light: dispersion, caustics, thin films and your own fingers.</p>
       <ul class="colophon">
         <li><b>Rendering</b> WebGL 2 via three.js r187 (MIT): transmission, dispersion, iridescence; hand-written GLSL for water, ray-traced pool and caustics, stable fluids and glass ink; CSS <code>backdrop-filter</code> with per-element SVG displacement maps</li>
-        <li><b>Input</b> Pointer Events (pressure, tilt, twist, coalesced samples), Touch Events, Gamepad API with rumble, keyboard</li>
+        <li><b>Input</b> Pointer Events (pressure, tilt, twist, coalesced samples, the pen's eraser and side button), Touch Events, Gamepad API with rumble, keyboard</li>
+        <li><b>Feel &amp; sound</b> Haptic effects and surface textures through the Vibration API and controller motors; every sound synthesised live with Web Audio</li>
         <li><b>Access</b> Honours reduced motion and high contrast; every stage is focusable and described; resolution adapts to your device</li>
         <li><b>Type</b> Instrument Serif, Inter, JetBrains Mono — self-hosted (SIL OFL). No trackers, cookies or third-party requests.</li>
       </ul>
@@ -177,6 +180,7 @@
       <label><input type="radio" name="motion" value="system">System</label><label><input type="radio" name="motion" value="reduce">Reduced</label><label><input type="radio" name="motion" value="full">Full</label>
     </fieldset>
     <label class="control switch"><input type="checkbox" role="switch" name="haptics"><span aria-hidden="true"></span>Haptics (phone &amp; controller)</label>
+    <label class="control switch"><input type="checkbox" role="switch" name="sound"><span aria-hidden="true"></span>Sound</label>
     <label class="control">Intensity <input class="glass-range" type="range" name="hapticGain" min="0.4" max="2" step="0.1" value="1"></label>
     <button id="buzz-test" class="test" type="button">Test vibration</button>
     <p id="buzz-status" class="keys" aria-live="polite"></p>

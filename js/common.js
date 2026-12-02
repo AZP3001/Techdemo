@@ -1,9 +1,10 @@
 // Shared helpers for the stages: renderer setup, sizing, studio lighting, unified pointer + touch tracking.
 import * as THREE from 'three';
+import { setSound, sfx, scrubAt } from './sound.js';
 
 const mq = matchMedia('(prefers-reduced-motion: reduce)');
 // Visitor settings, remembered between visits. motion: system | reduce | full; quality: auto | high | battery
-export const prefs = { haptics: true, quality: 'auto', motion: 'system' };
+export const prefs = { haptics: true, sound: false, quality: 'auto', motion: 'system' };
 try { Object.assign(prefs, JSON.parse(localStorage.getItem('techdemo-prefs') || '{}')); } catch {} // storage can be blocked
 export let reduced;
 const applyMotion = () => {
@@ -12,8 +13,10 @@ const applyMotion = () => {
 };
 applyMotion();
 mq.addEventListener('change', applyMotion);
+setSound(prefs.sound, false); // audio itself only starts inside the visitor's next gesture
 export function setPref(key, value) {
   prefs[key] = value;
+  if (key === 'sound') setSound(value);
   try { localStorage.setItem('techdemo-prefs', JSON.stringify(prefs)); } catch {}
   applyMotion();
 }
@@ -181,9 +184,10 @@ const FX = {
 const PADFX = { tick: [0, 0.22, 18], click: [0, 0.45, 28], press: [0.15, 0.5, 40], release: [0, 0.28, 22], detent: [0.2, 0.4, 45], pop: [0, 0.75, 32],
   plip: [0.1, 0.45, 45], grab: [0.3, 0.5, 50], knock: [0.6, 0.6, 45], thud: [1, 0.6, 130], splash: [0.8, 0.9, 160], whoosh: [0.2, 0.5, 240] };
 
-export function effect(name, s = 0.5, type) {
-  if (!prefs.haptics || type === 'mouse') return;
+export function effect(name, s = 0.5, type, quiet = false) {
   s = clamp(s, 0, 1);
+  if (!quiet) sfx(name, s); // every effect has a voice, mouse clicks included
+  if (!prefs.haptics || type === 'mouse') return;
   if (type === 'gamepad') { const [a, b, ms] = PADFX[name]; return rumbleHook?.(a * (0.4 + 0.6 * s) * gain(), ms, 0, b * (0.4 + 0.6 * s) * gain()); }
   if (!navigator.vibrate) return;
   const now = performance.now(), level = FX[name](1)[0] * (0.5 + s);
@@ -195,12 +199,13 @@ export function effect(name, s = 0.5, type) {
 
 // Surfaces for drags: grain spacing in px, grain width in ms, roughness (0 regular … 1 random, like fibre or sand)
 export const SURFACES = {
-  silk:  { space: 10, width: 3.4, rough: 0.5 },  // smoke and ink
-  air:   { space: 16, width: 2.8, rough: 0.6 },  // bubbles
-  water: { space: 12, width: 4,   rough: 0.7 },
-  sand:  { space: 5,  width: 3.6, rough: 1 },    // the particle field
-  glass: { space: 18, width: 4.5, rough: 0.08 }, // smooth and even, a faint squeak
-  paper: { space: 7,  width: 4.5, rough: 0.85 }, // under a pen nib
+  silk:   { name: 'silk', space: 10, width: 3.4, rough: 0.5 },    // smoke and ink
+  air:    { name: 'air', space: 16, width: 2.8, rough: 0.6 },     // bubbles
+  water:  { name: 'water', space: 12, width: 4, rough: 0.7 },
+  sand:   { name: 'sand', space: 5, width: 3.6, rough: 1 },       // the particle field
+  glass:  { name: 'glass', space: 18, width: 4.5, rough: 0.08 },  // smooth and even, a faint squeak
+  paper:  { name: 'paper', space: 7, width: 4.5, rough: 0.85 },   // under a pen nib
+  rubber: { name: 'rubber', space: 5, width: 6, rough: 0.5 },     // an eraser dragging
 };
 const strokes = new Map();
 let lead = null, leadT = 0;
@@ -212,7 +217,7 @@ const inGrain = now => grains?.some(([a, b]) => now > a - 1 && now < b + 1);
 // follows speed by itself. The schedule keeps its phase across events (a pause to the next ridge, then the ridges
 // after it), never cuts a grain in half, and goes silent the moment the movement stops.
 export function feel(key, dist, dt, pressure = 0.5, sf = SURFACES.glass, type = 'touch') {
-  if (!prefs.haptics || dt <= 0 || !sf || type === 'mouse') return;
+  if (dt <= 0 || !sf) return;
   const now = performance.now();
   let st = strokes.get(key);
   if (!st) strokes.set(key, (st = { acc: 0, next: spacing(sf), v: 0 }));
@@ -222,6 +227,8 @@ export function feel(key, dist, dt, pressure = 0.5, sf = SURFACES.glass, type = 
   // one motor: the fastest moving finger plays it
   if (lead !== key && now - leadT < 80 && st.v < (strokes.get(lead)?.v ?? 0)) return;
   lead = key; leadT = now;
+  scrubAt(sf.name, (st.v / 1400) * (0.5 + clamp(pressure, 0, 1))); // the sound of the surface, louder as you move faster
+  if (!prefs.haptics || type === 'mouse') return;
   const press = 0.65 + clamp(pressure, 0, 1) * 0.7, fast = 1 + Math.min(st.v / 2000, 0.7);
   if (type === 'gamepad') { // controllers set strength directly: the light motor hums with speed, roughness adds the heavy one
     const k = clamp(st.v / 1600, 0, 1) * press * 0.6 * gain();
