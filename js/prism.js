@@ -1,7 +1,7 @@
 // 01 Prism — a liquid glass body with real transmission and dispersion, floating over an op-art plate.
 import * as THREE from 'three';
 import { makeRenderer, fit, studioEnv, trackPointers, firstContact, reduced, damp, clamp, tilt, CAUSTIC } from './common.js';
-import { pad, rumble } from './pad.js';
+import { pad, haptic } from './pad.js';
 
 const PAPER = '#e8eaed', INK = '#101216';
 
@@ -171,7 +171,7 @@ export function prism(section) {
   document.fonts?.ready.then(() => (dirty = true));
 
   // Input
-  const contacts = trackPointers(section, { down: c => c.type === 'gamepad' && rumble(0.25) });
+  const contacts = trackPointers(section, { down: c => haptic(0.25, c.type, 35) });
   const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), hit = new THREE.Vector3(), local = new THREE.Vector3(), sphere = new THREE.Sphere();
   let rotX = 0.15, rotY = 0, velX = 0, velY = 0, leanX = 0, leanY = 0, pulse = 0, drag = null, intro = reduced ? 1 : -0.25;
   canvas.addEventListener('keydown', e => {

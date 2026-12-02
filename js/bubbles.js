@@ -2,7 +2,7 @@
 // push them around with the air your pointer drags along, and tilt your phone to make them rise sideways.
 import * as THREE from 'three';
 import { makeRenderer, fit, trackPointers, firstContact, reduced, damp, clamp, tilt, askTilt } from './common.js';
-import { pad, rumble } from './pad.js';
+import { pad, haptic } from './pad.js';
 
 const SPRAY = 480;
 
@@ -111,8 +111,7 @@ export function bubbles(section) {
       sv.set([v3.x * s + b.vx, v3.y * s + b.vy, v3.z * s], i * 3);
       sl[i] = 1;
     }
-    if (by === 'gamepad') rumble(0.15 + b.r * 0.5, 50);
-    else if (by === 'touch') navigator.vibrate?.(8);
+    haptic(0.15 + b.r * 0.6, by, 45); // bigger films pop harder
   }
 
   // Input: tap a film to pop it, tap the air to blow a new one; dragging through films pops them

@@ -1,7 +1,7 @@
 // 02 Liquid — a wave equation solved on the GPU; the surface refracts (with dispersion) and focuses light.
 import * as THREE from 'three';
 import { makeRenderer, fit, trackPointers, reduced, clamp, CAUSTIC } from './common.js';
-import { rumble } from './pad.js';
+import { haptic } from './pad.js';
 
 const MAX_DROPS = 24;
 const VERT = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
@@ -12,18 +12,12 @@ uniform vec4 uDrops[${MAX_DROPS}]; // xy uv, z radius (in uv.y units), w strengt
 varying vec2 vUv;
 void main(){
   vec4 s = texture2D(uPrev, vUv);
-  vec4 l = texture2D(uPrev, vUv - vec2(uTexel.x, 0.0)), r = texture2D(uPrev, vUv + vec2(uTexel.x, 0.0));
-  vec4 d = texture2D(uPrev, vUv - vec2(0.0, uTexel.y)), u = texture2D(uPrev, vUv + vec2(0.0, uTexel.y));
-  s.g += (0.25*(l.r + r.r + d.r + u.r) - s.r)*2.0;     // velocity pulled toward the neighbours' height
-  s.g = mix(s.g, 0.25*(l.g + r.g + d.g + u.g), 0.15);  // viscosity: smooths away grid-sized (checkered) ripples
-  // the edges are a beach, not a wall: waves soak in there instead of bouncing back
-  vec2 e = min(vUv, 1.0 - vUv)*vec2(uAspect, 1.0);
-  float shore = smoothstep(0.0, 0.12, min(e.x, e.y));
-  s.g *= mix(0.86, 0.975, shore);
+  float avg = 0.25*(texture2D(uPrev, vUv + vec2(uTexel.x, 0.0)).r + texture2D(uPrev, vUv - vec2(uTexel.x, 0.0)).r
+                  + texture2D(uPrev, vUv + vec2(0.0, uTexel.y)).r + texture2D(uPrev, vUv - vec2(0.0, uTexel.y)).r);
+  s.g += (avg - s.r)*2.0;   // velocity pulled toward neighbours
+  s.g *= 0.993;             // viscosity
   s.r += s.g;
-  s.r *= mix(0.94, 0.998, shore);
-  // ripples too small to see are let go quickly, so the surface settles back to glass
-  s.rg *= mix(0.86, 1.0, smoothstep(0.0003, 0.004, abs(s.r) + abs(s.g)));
+  s.r *= 0.9995;
   for (int i = 0; i < ${MAX_DROPS}; i++) {
     if (i >= uCount) break;
     vec4 d = uDrops[i];
@@ -46,13 +40,16 @@ void main(){
 }`;
 
 const VIEW = /* glsl */ `
-uniform sampler2D uN, uFloor; uniform vec2 uRes; uniform float uTime, uAspect;
+uniform sampler2D uN, uFloor; uniform vec2 uRes; uniform float uTime, uAmbient, uAspect;
 varying vec2 vUv;
 ${CAUSTIC}
 void main(){
   vec4 s = texture2D(uN, vUv);
   vec2 g = s.xy;
   float lap = s.z;
+  vec2 q = vUv*vec2(uAspect, 1.0)*7.0; // faint ambient swell so the surface is never dead flat
+  g += uAmbient*0.0035*vec2(sin(q.x*1.3 + uTime*0.9) + sin(q.y*0.7 + q.x*0.4 - uTime*0.6),
+                            cos(q.y*1.1 - uTime*0.8) + cos(q.x*0.6 - q.y*0.5 + uTime*0.5));
   vec3 n = normalize(vec3(-g*17.0, 1.0));
 
   // refraction, one sample per channel: shorter wavelengths bend further (dispersion)
@@ -93,15 +90,15 @@ export function liquid(section) {
   const normals = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: NORMALS, uniforms: { uH: { value: null }, uTexel: sim.uniforms.uTexel } });
   const view = new THREE.ShaderMaterial({
     vertexShader: VERT, fragmentShader: VIEW,
-    uniforms: { uN: { value: null }, uFloor: { value: null }, uRes: { value: new THREE.Vector2() }, uTime: { value: 0 }, uAspect: { value: 1 } },
+    uniforms: { uN: { value: null }, uFloor: { value: null }, uRes: { value: new THREE.Vector2() }, uTime: { value: 0 }, uAmbient: { value: 1 }, uAspect: { value: 1 } },
   });
 
   let a, b, nrm, aspect = 1;
   function layout() {
     const w = canvas.clientWidth, h = canvas.clientHeight;
     aspect = w / h;
-    // one simulation cell per ~4 CSS px: at one step per frame, ripples travel at a speed that feels physical
-    const sw = Math.min(600, Math.ceil(w / 4)), sh = Math.max(2, Math.round(sw / aspect));
+    // one simulation cell per ~2.5 CSS px: ripples travel at a speed that feels physical on any screen
+    const sw = Math.min(760, Math.ceil(w / 2.5)), sh = Math.max(2, Math.round(sw / aspect));
     a?.dispose(); b?.dispose(); nrm?.dispose();
     const opts = { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false };
     a = new THREE.WebGLRenderTarget(sw, sh, opts);
@@ -121,16 +118,15 @@ export function liquid(section) {
   const addDrop = (x, y, radius, strength) => { if (count < MAX_DROPS) drops[count++].set(x, 1 - y, radius, strength); };
   const splash = c => {
     if (c.ui) return;
-    addDrop(c.nx, c.ny, clamp(0.03 + c.size / canvas.clientHeight, 0.03, 0.08), -(0.16 + c.pressure * 0.4));
-    if (c.type === 'gamepad') rumble(0.3 + c.pressure * 0.7);
-    else if (c.type === 'touch') navigator.vibrate?.(6);
+    addDrop(c.nx, c.ny, clamp(0.025 + c.size / canvas.clientHeight, 0.025, 0.08), -(0.35 + c.pressure * 0.9));
+    haptic(0.3 + c.pressure * 0.7, c.type, 50);
   };
   const contacts = trackPointers(section, { down: splash });
   const last = new Map();
   canvas.addEventListener('keydown', e => {
     if (e.key === ' ' || e.key === 'Enter') { rain = 1.2; e.preventDefault(); }
   });
-  let rain = 0;
+  let rain = 0, idle = 0;
 
   return {
     frame(t, dt) {
@@ -141,19 +137,21 @@ export function liquid(section) {
         if (p && p.run === c.run) { // a pen lifted and set down elsewhere starts a new run: no wake joins the two
           const dx = (c.nx - p.x) * aspect, dy = c.ny - p.y, dist = Math.hypot(dx, dy);
           const steps = Math.min(6, Math.ceil(dist / 0.012));
-          const s = Math.min(dist * (c.down ? 3.5 : 1.6), c.down ? 0.22 : 0.05) * (c.down ? 0.6 + c.pressure : 1) / Math.max(steps, 1);
-          for (let i = 1; i <= steps; i++) addDrop(p.x + (c.nx - p.x) * (i / steps), p.y + (c.ny - p.y) * (i / steps), c.down ? 0.03 : 0.026, -s);
+          const s = Math.min(dist * (c.down ? 7 : 3.5), c.down ? 0.5 : 0.12) * (c.down ? 0.6 + c.pressure : 1) / Math.max(steps, 1);
+          for (let i = 1; i <= steps; i++) addDrop(p.x + (c.nx - p.x) * (i / steps), p.y + (c.ny - p.y) * (i / steps), c.down ? 0.022 : 0.016, -s);
         }
         last.set(c.id, { x: c.nx, y: c.ny, run: c.run });
       }
       for (const id of last.keys()) if (!contacts.has(id)) last.delete(id);
 
-      // rain on Space; otherwise the water stays still until someone touches it
+      // rain when nobody is touching (or on Space)
+      idle = contacts.size ? 0 : idle + dt;
       rain = Math.max(0, rain - dt);
-      if (rain > 0 && Math.random() < 0.5) addDrop(Math.random(), Math.random(), 0.025 + Math.random() * 0.02, -(0.08 + Math.random() * 0.14));
+      if ((rain > 0 && Math.random() < 0.5) || (!reduced && idle > 3 && Math.random() < dt * 1.6))
+        addDrop(Math.random(), Math.random(), 0.01 + Math.random() * 0.02, -(0.15 + Math.random() * 0.3));
 
-      // one step per 60 Hz frame; a slow device takes two or three so the water keeps real time
-      const steps = clamp(Math.round(dt * 60), 1, 3);
+      // 2 steps at 60 Hz, scaled so 120 Hz screens don't run the water faster
+      const steps = clamp(Math.round(dt * 120), 1, 4);
       renderer.setRenderTarget(null);
       quad.material = sim;
       for (let i = 0; i < steps; i++) {
@@ -171,7 +169,8 @@ export function liquid(section) {
       renderer.setRenderTarget(null);
       quad.material = view;
       view.uniforms.uN.value = nrm.texture;
-      view.uniforms.uTime.value = reduced ? t * 0.1 : t;
+      view.uniforms.uTime.value = t;
+      view.uniforms.uAmbient.value = reduced ? 0 : 1;
       renderer.render(scene, camera);
     },
   };
@@ -201,7 +200,7 @@ function drawFloor(w, h) {
   ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
   ctx.fillText('∂²h/∂t² = c²∇²h', tile * 0.6, tile * 1.1);
   ctx.textAlign = 'right';
-  ctx.fillText('HALF-FLOAT · 60 STEPS/S', w - tile * 0.6, tile * 1.1);
+  ctx.fillText('HALF-FLOAT · 120 STEPS/S', w - tile * 0.6, tile * 1.1);
   const tex = new THREE.CanvasTexture(c);
   tex.minFilter = THREE.LinearFilter;
   tex.generateMipmaps = false;

@@ -3,7 +3,7 @@
 // projected onto the tiles as real caustics. Grab a ball, drop it in, push it under.
 import * as THREE from 'three';
 import { makeRenderer, fit, trackPointers, firstContact, reduced, damp, clamp } from './common.js';
-import { pad, rumble } from './pad.js';
+import { pad, rumble, haptic } from './pad.js';
 
 const N = innerWidth < 700 ? 192 : 256; // simulation cells across the pool
 const RIM = 0.22;                         // wall height above the water line
@@ -253,30 +253,36 @@ export function pool(section) {
   // Input: grab a ball (drag it, lift it, press harder to push it under), drag water to make waves, drag the deck to orbit
   const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), hit = new THREE.Vector3(), sphere = new THREE.Sphere();
   const water = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), dragPlane = new THREE.Plane(), offset = new THREE.Vector3(), target = new THREE.Vector3();
-  let mode = null, owner = null, grabbed = null, lastX = 0, lastY = 0, lastRun = -1, nDrops = 0;
+  let mode = null, owner = null, grabbed = null, lastX = 0, lastY = 0, lastRun = -1, nDrops = 0, carryY = 0.3, feel = 'mouse';
   const aim = (nx, ny) => { ndc.set(nx * 2 - 1, 1 - ny * 2); ray.setFromCamera(ndc, camera); };
-  const pick = () => {
+  const pick = (assist = 1.15) => { // the controller gets a wider target: a thumbstick is not a mouse
     let best = null, bd = Infinity;
-    for (const b of balls) { sphere.set(b.p, b.r * 1.15); if (ray.ray.intersectSphere(sphere, hit) && hit.distanceTo(ray.ray.origin) < bd) { bd = hit.distanceTo(ray.ray.origin); best = b; } }
+    for (const b of balls) { sphere.set(b.p, b.r * assist); if (ray.ray.intersectSphere(sphere, hit) && hit.distanceTo(ray.ray.origin) < bd) { bd = hit.distanceTo(ray.ray.origin); best = b; } }
     return best;
   };
   const drop = (x, z, radius, strength) => { if (nDrops < 8) drops[nDrops++].set(x, z, radius, strength); };
   const contacts = trackPointers(section, {
     down: c => {
-      if (owner !== null || c.ui) return;
+      // controller: A grabs (RT alone only pushes a held ball down)
+      if (owner !== null || c.ui || (c.type === 'gamepad' && !pad.a)) return;
       aim(c.nx, c.ny);
-      owner = c.id; lastX = c.nx; lastY = c.ny; lastRun = c.run;
-      grabbed = pick();
+      owner = c.id; lastX = c.nx; lastY = c.ny; lastRun = c.run; feel = c.type;
+      const pad_ = c.type === 'gamepad';
+      grabbed = pick(pad_ ? 1.9 : 1.15);
       if (grabbed) {
         mode = 'ball';
-        dragPlane.setFromNormalAndCoplanarPoint(camera.getWorldDirection(target).negate(), grabbed.p);
+        // with a controller the ball is carried level, just above the water: the stick steers it, triggers set depth
+        carryY = Math.max(grabbed.p.y, 0.3);
+        dragPlane.setFromNormalAndCoplanarPoint(pad_ ? water.normal : camera.getWorldDirection(target).negate(), grabbed.p);
         ray.ray.intersectPlane(dragPlane, hit);
         offset.copy(grabbed.p).sub(hit);
-        if (c.type === 'gamepad') rumble(0.2);
+        if (pad_) offset.set(0, 0, 0);
+        haptic(0.35, c.type, 50);
       } else if (ray.ray.intersectPlane(water, hit) && Math.abs(hit.x) < 1 && Math.abs(hit.z) < 1) {
         mode = 'water';
         drop(hit.x, hit.z, 0.06, -(0.012 + c.pressure * 0.02));
-      } else mode = 'orbit';
+        haptic(0.2 + c.pressure * 0.3, c.type, 30);
+      } else mode = pad_ ? null : 'orbit'; // the right stick orbits for controllers
     },
     up: c => { if (c.id === owner) { owner = null; mode = null; grabbed = null; } },
   });
@@ -289,10 +295,14 @@ export function pool(section) {
   canvas.addEventListener('keydown', e => {
     const k = { ArrowLeft: [-1.6, 0], ArrowRight: [1.6, 0], ArrowUp: [0, 0.9], ArrowDown: [0, -0.9] }[e.key];
     if (k) { vTheta += k[0]; vPhi += k[1]; e.preventDefault(); }
-    if (e.key === ' ') { const b = balls[(Math.random() * balls.length) | 0]; b.p.set((Math.random() - 0.5) * 1.2, 0.9, (Math.random() - 0.5) * 1.2); b.v.set(0, 0, 0); e.preventDefault(); }
+    if (e.key === ' ') { dropBall(); e.preventDefault(); }
     if (e.key === 'Enter') { drop(0, 0, 0.12, -0.05); e.preventDefault(); }
   });
 
+  function dropBall() {
+    const b = balls.find(o => o !== grabbed && o.p.y < 0.2) || balls.find(o => o !== grabbed);
+    b.p.set((Math.random() - 0.5) * 1.2, 0.9, (Math.random() - 0.5) * 1.2); b.v.set(0, 0, 0);
+  }
   function physics(dt) {
     for (const b of balls) {
       if (b === grabbed) continue;
@@ -303,7 +313,7 @@ export function pool(section) {
       b.p.addScaledVector(b.v, dt);
       for (const ax of ['x', 'z']) if (Math.abs(b.p[ax]) > 1 - b.r) { b.p[ax] = Math.sign(b.p[ax]) * (1 - b.r); b.v[ax] *= -0.45; }
       if (b.p.y < -1 + b.r) { b.p.y = -1 + b.r; b.v.y *= -0.3; }
-      if (wasAbove && b.p.y <= 0 && b.v.y < -1.2 && pad.connected) rumble(Math.min(1, -b.v.y / 4), 90); // splash
+      if (wasAbove && b.p.y <= 0 && b.v.y < -1.2) haptic(Math.min(1, -b.v.y / 4), pad.connected ? 'gamepad' : feel, 90); // splash
     }
     for (let i = 0; i < balls.length; i++) for (let j = i + 1; j < balls.length; j++) {
       const a = balls[i], b = balls[j], d = target.copy(b.p).sub(a.p), len = d.length(), min = a.r + b.r;
@@ -313,7 +323,11 @@ export function pool(section) {
       a.p.addScaledVector(d, -(min - len) * wa);
       b.p.addScaledVector(d, (min - len) * (1 - wa));
       const rel = target.copy(b.v).sub(a.v).dot(d);
-      if (rel < 0) { if (a !== grabbed) a.v.addScaledVector(d, rel * 0.8); if (b !== grabbed) b.v.addScaledVector(d, -rel * 0.8); }
+      if (rel < 0) {
+        if (a !== grabbed) a.v.addScaledVector(d, rel * 0.8);
+        if (b !== grabbed) b.v.addScaledVector(d, -rel * 0.8);
+        if (rel < -0.4) haptic(Math.min(0.8, -rel * 0.4), pad.connected ? 'gamepad' : feel, 40); // balls knock together
+      }
     }
   }
   const pass = (m, rt) => { quad.material = m; renderer.setRenderTarget(rt); renderer.render(quadScene, quadCam); };
@@ -325,10 +339,17 @@ export function pool(section) {
       const c = owner !== null ? contacts.get(owner) : firstContact(contacts);
       if (c && c.id === owner && c.down) {
         aim(c.nx, c.ny);
-        if (mode === 'ball' && grabbed && ray.ray.intersectPlane(dragPlane, hit)) {
+        if (c.type === 'gamepad' && grabbed && !pad.a) { owner = null; mode = null; grabbed = null; } // let go of A: it drops
+        else if (mode === 'ball' && grabbed && ray.ray.intersectPlane(c.type === 'gamepad' ? dragPlane.set(water.normal, -carryY) : dragPlane, hit)) {
           target.copy(hit).add(offset);
           if (c.type === 'pen') target.y -= Math.max(0, c.pressure - 0.25) * 0.6; // lean on the pen to push it under
-          if (c.type === 'gamepad') target.y -= pad.rt * 0.5;                        // or squeeze the right trigger
+          if (c.type === 'gamepad') {                                                // RT pushes it under, LT lifts it
+            carryY = damp(carryY, 0.3 + pad.lt * 0.5 - pad.rt * 1.15, 6, dt);
+            target.y = carryY;
+          }
+          // you feel the water: a rumble that grows with how fast the ball is dragged through it
+          const wet = clamp((grabbed.r - target.y) / (2 * grabbed.r), 0, 1), speed = target.distanceTo(grabbed.p) / Math.max(dt, 1 / 120);
+          if (c.type === 'gamepad') rumble(Math.max(wet * 0.08, wet > 0.05 ? Math.min(0.6, wet * speed * 0.35) : 0), 60, pad.rt * 0.6);
           target.x = clamp(target.x, -1 + grabbed.r, 1 - grabbed.r);
           target.z = clamp(target.z, -1 + grabbed.r, 1 - grabbed.r);
           target.y = clamp(target.y, -1 + grabbed.r, 1.1);
@@ -343,7 +364,12 @@ export function pool(section) {
         }
         lastX = c.nx; lastY = c.ny; lastRun = c.run;
       }
-      if (pad.orbit === section) { vTheta += pad.rx * dt * 6; vPhi -= pad.ry * dt * 4; }
+      if (pad.orbit === section) {
+        vTheta += pad.rx * dt * 6; vPhi -= pad.ry * dt * 4;
+        if (pad.hits[2]) dropBall();                                    // X: drop a ball in from above
+        if (pad.hits[3]) { const r = section.getBoundingClientRect(); aim((pad.x - r.left) / r.width, (pad.y - r.top) / r.height); // Y: a big wave under the cursor
+          if (ray.ray.intersectPlane(water, hit) && Math.abs(hit.x) < 1 && Math.abs(hit.z) < 1) { drop(hit.x, hit.z, 0.14, -0.06); rumble(0.5, 120); } }
+      }
       if (mode !== 'orbit') { vTheta = damp(vTheta, 0, 4, dt); vPhi = damp(vPhi, 0, 4, dt); }
       theta += vTheta * dt;
       phi = clamp(phi + vPhi * dt, 0.28, 1.4);

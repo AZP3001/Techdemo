@@ -3,7 +3,7 @@
 // Smoke mode: an incense stick burning in a dark room, its smoke lifted by its own buoyancy.
 import * as THREE from 'three';
 import { makeRenderer, fit, trackPointers, reduced, clamp } from './common.js';
-import { pad, rumble } from './pad.js';
+import { pad, haptic } from './pad.js';
 
 const VERT = /* glsl */ `
 uniform vec2 uTexel;
@@ -148,8 +148,7 @@ export function fluid(section) {
       if (c.ui) return; // pressing a button is not pouring ink
       c.ink = INKS[next++ % INKS.length];
       pending.push([c.nx, 1 - c.ny, c.ink, 0.22 + c.pressure * 0.3]); // the first touch lets a drop fall in, even for the briefest tap
-      if (c.type === 'gamepad') rumble(0.2);
-      else if (c.type === 'touch') navigator.vibrate?.(5);
+      haptic(0.2 + c.pressure * 0.3, c.type, 30);
     },
   });
   const last = new Map();
