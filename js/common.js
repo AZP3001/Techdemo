@@ -1,0 +1,113 @@
+// Shared helpers for the stages: renderer setup, sizing, studio lighting, unified pointer + touch tracking.
+import * as THREE from 'three';
+
+const mq = matchMedia('(prefers-reduced-motion: reduce)');
+export let reduced = mq.matches;
+mq.addEventListener('change', e => (reduced = e.matches));
+
+export const quality = { scale: 1 }; // lowered by the main loop when frames run long
+export const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+export const damp = (a, b, rate, dt) => a + (b - a) * (1 - Math.exp(-rate * dt));
+
+export function makeRenderer(canvas, opts = {}) {
+  const r = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', ...opts });
+  r.outputColorSpace = THREE.SRGBColorSpace;
+  return r;
+}
+
+// Match the drawing buffer to the canvas' CSS size × DPR × quality. Returns true when it changed.
+export function fit(renderer, camera) {
+  const c = renderer.domElement;
+  const dpr = Math.min(devicePixelRatio, 2) * quality.scale;
+  const w = c.clientWidth, h = c.clientHeight;
+  if (!w || !h || (Math.floor(w * dpr) === c.width && Math.floor(h * dpr) === c.height)) return false;
+  renderer.setPixelRatio(dpr);
+  renderer.setSize(w, h, false);
+  if (camera?.isPerspectiveCamera) { camera.aspect = w / h; camera.updateProjectionMatrix(); }
+  return true;
+}
+
+// A photo studio made of soft boxes, baked into a prefiltered environment map: gives glass and chrome
+// crisp highlights and dark edges without any image files.
+export function studioEnv(renderer) {
+  const s = new THREE.Scene();
+  s.add(new THREE.Mesh(new THREE.BoxGeometry(24, 24, 24), new THREE.MeshBasicMaterial({ color: 0x4b5058, side: THREE.BackSide })));
+  const box = (w, h, pos, power, tint) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(tint).multiplyScalar(power) }));
+    m.position.set(...pos);
+    m.lookAt(0, 0, 0);
+    s.add(m);
+  };
+  box(14, 3, [0, 10, 1], 5, '#ffffff');    // long overhead strip
+  box(2.5, 10, [-10, 1, 4], 4, '#fff1e2'); // warm side strip
+  box(2.5, 10, [10, 0, -3], 3.5, '#e4eeff'); // cool side strip
+  box(8, 5, [0, 1, 11], 1.6, '#ffffff');   // frontal fill
+  box(6, 6, [2, -10, -2], 0.6, '#ffffff'); // floor bounce
+  const pm = new THREE.PMREMGenerator(renderer);
+  const tex = pm.fromScene(s, 0.03).texture;
+  pm.dispose();
+  return tex;
+}
+
+// One stream of "contacts" for mouse, pen, the gamepad cursor (Pointer Events) and fingers (Touch Events).
+// Touch listeners are passive, so the page still scrolls while effects keep following the finger.
+// Contact: { id, type, nx, ny (0..1 in el), down, pressure (0..1), size (px radius, touch only) }
+export function trackPointers(el, { down, up } = {}) {
+  const contacts = new Map();
+  let penActive = false; // pointerdown fires before touchstart; skip the touch twin of a pen
+  const put = (id, x, y, props) => {
+    const r = el.getBoundingClientRect();
+    const c = contacts.get(id) || { id };
+    Object.assign(c, { nx: (x - r.left) / r.width, ny: (y - r.top) / r.height }, props);
+    contacts.set(id, c);
+    return c;
+  };
+  const fromPointer = e => ({ type: e.pointerType, down: e.buttons > 0, pressure: e.buttons > 0 ? e.pressure || 0.5 : 0, size: 0 });
+
+  el.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'touch') return;
+    if (e.pointerType === 'pen') penActive = true;
+    if (e.isTrusted) el.setPointerCapture(e.pointerId);
+    down?.(put(e.pointerId, e.clientX, e.clientY, fromPointer(e)));
+  });
+  el.addEventListener('pointermove', e => {
+    if (e.pointerType !== 'touch') put(e.pointerId, e.clientX, e.clientY, fromPointer(e));
+  });
+  const release = e => {
+    if (e.pointerType === 'touch') return;
+    if (e.pointerType === 'pen') penActive = false;
+    const c = contacts.get(e.pointerId);
+    if (!c) return;
+    c.down = false; c.pressure = 0;
+    up?.(c);
+    if (e.pointerType !== 'mouse' || e.type === 'pointercancel') contacts.delete(e.pointerId);
+  };
+  el.addEventListener('pointerup', release);
+  el.addEventListener('pointercancel', release);
+  el.addEventListener('pointerleave', e => { if (e.pointerType !== 'touch' && !contacts.get(e.pointerId)?.down) contacts.delete(e.pointerId); });
+
+  const onTouch = e => {
+    for (const t of e.changedTouches) {
+      if (t.touchType === 'stylus' || penActive) continue;
+      const id = 't' + t.identifier;
+      if (e.type === 'touchend' || e.type === 'touchcancel') {
+        const c = contacts.get(id);
+        if (c) { contacts.delete(id); c.down = false; up?.(c); }
+        continue;
+      }
+      const c = put(id, t.clientX, t.clientY, {
+        type: 'touch', down: true,
+        pressure: t.force > 0 ? t.force : 0.5,
+        size: Math.max(t.radiusX || 0, t.radiusY || 0),
+      });
+      if (e.type === 'touchstart') down?.(c);
+    }
+  };
+  for (const t of ['touchstart', 'touchmove', 'touchend', 'touchcancel']) el.addEventListener(t, onTouch, { passive: true });
+  return contacts;
+}
+
+export const firstContact = contacts => {
+  for (const c of contacts.values()) if (c.down) return c;
+  return contacts.values().next().value;
+};

@@ -1,0 +1,68 @@
+// Gamepad: the left stick drives a virtual cursor that fires real PointerEvents (pointerType "gamepad"),
+// so every demo understands the controller without extra code. Stages read the right stick and triggers directly.
+import { clamp, reduced } from './common.js';
+
+export const pad = { connected: false, rx: 0, ry: 0, lt: 0, rt: 0, orbit: null, gp: null };
+
+const cursor = document.querySelector('.pad-cursor');
+const sections = [...document.querySelectorAll('main > section, body > footer')];
+let x = innerWidth / 2, y = innerHeight / 2, wasDown = false, target = null, prev = [], idle = 99;
+const dz = v => (Math.abs(v) < 0.15 ? 0 : (v - Math.sign(v) * 0.15) / 0.85);
+
+function fire(type, el, pressure) {
+  el?.dispatchEvent(new PointerEvent(type, {
+    bubbles: type !== 'pointerleave', cancelable: true, composed: true,
+    clientX: x, clientY: y, pointerId: 77, pointerType: 'gamepad', isPrimary: true,
+    pressure, buttons: pressure > 0 ? 1 : 0, button: type === 'pointermove' ? -1 : 0,
+  }));
+}
+
+export function rumble(strength, duration = 70) {
+  pad.gp?.vibrationActuator?.playEffect?.('dual-rumble', { duration, strongMagnitude: clamp(strength, 0, 1), weakMagnitude: clamp(strength * 0.6, 0, 1) })?.catch(() => {});
+}
+
+function jump(dir) {
+  const i = sections.findIndex(s => s.getBoundingClientRect().bottom > innerHeight * 0.5);
+  sections[clamp(i + dir, 0, sections.length - 1)]?.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth' });
+}
+
+export function pollPad(dt) {
+  const gp = [...(navigator.getGamepads?.() || [])].find(g => g?.connected) || null;
+  pad.gp = gp;
+  pad.connected = !!gp;
+  if (!gp) { document.documentElement.classList.remove('pad'); return; }
+
+  const ax = i => dz(gp.axes[i] || 0), val = i => gp.buttons[i]?.value || 0, hit = i => gp.buttons[i]?.pressed && !prev[i];
+  const lx = ax(0), ly = ax(1);
+  pad.rx = ax(2); pad.ry = ax(3); pad.lt = val(6); pad.rt = val(7);
+
+  const speed = 1100 * dt; // px/s at full tilt; squared response keeps small moves precise
+  x = clamp(x + lx * Math.abs(lx) * speed, 0, innerWidth - 1);
+  y = clamp(y + ly * Math.abs(ly) * speed, 0, innerHeight - 1);
+  const pressure = Math.max(val(0), pad.rt);
+  const down = pressure > 0.05;
+  const busy = lx || ly || pad.rx || pad.ry || down || gp.buttons.some(b => b.pressed);
+  idle = busy ? 0 : idle + dt;
+  document.documentElement.classList.toggle('pad', idle < 5);
+  cursor.style.transform = `translate(${x}px, ${y}px) scale(${1 - pressure * 0.35})`;
+
+  const el = document.elementFromPoint(x, y);
+  if (el !== target) { fire('pointerleave', target, 0); target = el; }
+  pad.orbit = el?.closest('[data-orbit]') || null;
+  if (lx || ly || down || wasDown) fire('pointermove', el, down ? pressure : 0);
+  if (down && !wasDown) {
+    fire('pointerdown', el, pressure);
+    el?.closest('a, button, [tabindex]')?.focus({ preventScroll: true });
+  }
+  if (!down && wasDown) fire('pointerup', el, 0);
+  if (hit(0)) (el?.closest('a, button, summary, label') || null)?.click();
+  wasDown = down;
+
+  // Right stick scrolls wherever it is not orbiting a 3D stage
+  if (!pad.orbit && pad.ry) scrollBy(0, pad.ry * Math.abs(pad.ry) * 1600 * dt);
+  if (hit(12) || hit(4)) jump(-1);
+  if (hit(13) || hit(5)) jump(1);
+  prev = gp.buttons.map(b => b.pressed);
+}
+
+addEventListener('gamepadconnected', () => document.documentElement.classList.add('pad'));

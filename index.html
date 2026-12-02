@@ -1,1 +1,152 @@
-<p>Hallo</p>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Techdemo — light, bent in real time</title>
+  <meta name="description" content="A tech demo of what a plain website can render: dispersive glass, GPU water, liquid lenses and particle fields that respond to mouse, pen pressure, touch and gamepads.">
+  <meta name="theme-color" content="#e8eaed">
+  <meta property="og:title" content="Techdemo — light, bent in real time">
+  <meta property="og:description" content="Glass, water, ink and light, rendered live in your browser. Works with mouse, pen, touch, keyboard and controller.">
+  <link rel="preload" href="fonts/instrument-serif-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="modulepreload" href="vendor/three.min.js">
+  <link rel="stylesheet" href="style.css">
+  <script type="importmap">{ "imports": { "three": "./vendor/three.min.js" } }</script>
+  <script type="module" src="js/main.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="nav" aria-label="Site">
+    <a class="brand" href="#prism">techdemo<span>/</span></a>
+    <nav aria-label="Sections">
+      <a href="#prism">Prism</a><a href="#liquid">Liquid</a><a href="#glass">Glass</a><a href="#field">Field</a><a href="#input">Input</a>
+    </nav>
+    <ul class="chips" aria-hidden="true">
+      <li data-chip="mouse">mouse</li><li data-chip="pen">pen</li><li data-chip="touch">touch</li><li data-chip="keyboard">keys</li><li data-chip="gamepad">pad</li>
+    </ul>
+  </header>
+
+  <main id="main">
+    <section id="prism" class="stage hero" data-orbit aria-labelledby="prism-title">
+      <canvas tabindex="0" role="img" aria-label="A liquid glass body floating in front of black and white stripes, bending them into rainbow fringes. It reaches toward your pointer." aria-describedby="prism-help"></canvas>
+      <div class="overlay">
+        <p class="eyebrow">01 — Prism</p>
+        <h1 id="prism-title">Light, <em>bent</em><br>in real time.</h1>
+        <p class="lede">Everything on this page is computed live in your browser. No video, no pre-rendered images — glass that splits light into its spectrum, water that remembers your touch, ink that feels your pen.</p>
+        <p id="prism-help" class="hint">Move closer and it reaches for you · drag to spin · press harder to bend more light · arrow keys or right stick to orbit</p>
+      </div>
+      <a class="scroll-cue" href="#liquid">Scroll<span aria-hidden="true"></span></a>
+    </section>
+
+    <section id="liquid" class="stage" aria-labelledby="liquid-title">
+      <canvas tabindex="0" role="img" aria-label="A water surface over a tiled floor with the word Liquid. Touching it sends out ripples that refract the floor and focus light into caustics. Press Space for rain." aria-describedby="liquid-help"></canvas>
+      <div class="overlay pane">
+        <p class="eyebrow">02 — Liquid</p>
+        <h2 id="liquid-title">Water that <em>remembers</em> your touch.</h2>
+        <p>A wave equation solved on your GPU 120 times a second. Every finger, pen and cursor disturbs it: pressure sets the force, contact size the drop. The surface bends the floor beneath it — each wavelength by a slightly different angle — and focuses light into caustics.</p>
+        <p id="liquid-help" class="hint">Drag across · tap to splash · Space for rain · controller: A or right trigger</p>
+      </div>
+    </section>
+
+    <section id="glass" aria-labelledby="glass-title">
+      <div class="glass-bg" aria-hidden="true">
+        <p>Refraction — Dispersion — Caustics — Reflection — Refraction — Dispersion — Caustics — Reflection —</p>
+        <p>Transmission · Index 1.50 · Abbe 30 · Fresnel · Transmission · Index 1.50 · Abbe 30 · Fresnel ·</p>
+        <p>Light, bent — Light, split — Light, focused — Light, bent — Light, split — Light, focused —</p>
+      </div>
+      <div class="lens" aria-hidden="true"></div>
+      <div class="wrap">
+        <header class="section-head">
+          <p class="eyebrow">03 — Glass</p>
+          <h2 id="glass-title">Interfaces made of <em>glass</em>, not pixels.</h2>
+          <p>The panes frost whatever moves behind them in real time. The lens is an SVG displacement map applied to the live page, split per colour channel so its rim disperses light. Tilt and highlights follow your pointer — press with a pen and the glass gives way.</p>
+        </header>
+        <ul class="cards">
+          <li class="card"><span class="k">WebGL 2 · three.js</span><h3>Physically based glass</h3><p>Transmission, index of refraction and per-wavelength dispersion, lit by a procedural studio of soft boxes.</p></li>
+          <li class="card"><span class="k">GPU simulation</span><h3>A wave equation on your graphics card</h3><p>Height and velocity live in half-float textures, ping-ponged between two render targets every step.</p></li>
+          <li class="card"><span class="k">Pointer Events</span><h3>Pressure, tilt, twist, contact size</h3><p>One API for mouse, pen and touch. Coalesced events keep every sample of a 240 Hz stylus.</p></li>
+          <li class="card"><span class="k">Gamepad API</span><h3>Play the page with a controller</h3><p>The left stick drives a cursor that speaks pointer events. Right stick orbits, triggers are analog pressure — and it rumbles.</p></li>
+          <li class="card"><span class="k">CSS + SVG filters</span><h3>Backdrop blur and displacement</h3><p><code>backdrop-filter</code> frosts and refracts the live page behind each pane — no screenshots, no canvas.</p></li>
+          <li class="card"><span class="k">For everyone</span><h3>Motion that respects you</h3><p>Keyboard paths through every demo, screen-reader descriptions, reduced-motion and high-contrast modes, adaptive resolution on slower devices.</p></li>
+        </ul>
+      </div>
+    </section>
+
+    <section id="field" class="stage dark" data-orbit aria-labelledby="field-title">
+      <canvas tabindex="0" role="img" aria-label="A hundred thousand points forming a sphere, a trefoil knot and the Lorenz attractor in turn. The pointer parts them. Press Enter to change shape, arrow keys to orbit." aria-describedby="field-help"></canvas>
+      <div class="overlay">
+        <p class="eyebrow">04 — Field</p>
+        <h2 id="field-title">A hundred thousand points, <em>one</em> gesture.</h2>
+        <p>Every point is placed by the GPU each frame — pouring from a sphere into a trefoil knot into the Lorenz attractor — and pushed aside by a ray cast from your pointer.</p>
+        <p id="field-help" class="hint">Hover to part · press harder to push · click, tap, Enter or A to morph · drag or right stick to orbit · LT pulls, RT pushes</p>
+      </div>
+    </section>
+
+    <section id="input" aria-labelledby="input-title">
+      <div class="wrap">
+        <header class="section-head">
+          <p class="eyebrow">05 — Input</p>
+          <h2 id="input-title">Your hands, <em>measured</em>.</h2>
+          <p>Draw with anything. Pens report pressure, tilt and twist; fingers report their contact size; controllers report every axis. This is what your browser hears, live.</p>
+        </header>
+        <div class="lab">
+          <div class="surface">
+            <canvas class="ink" role="img" aria-label="Drawing surface. Strokes get wider with pen pressure, flatter as the pen tilts, and thinner the faster a mouse moves. Each finger draws in its own colour."></canvas>
+            <div class="ink-cursor" aria-hidden="true"></div>
+            <span class="surface-label" aria-hidden="true">Draw here</span>
+            <button class="clear" type="button">Clear</button>
+          </div>
+          <div class="readout" aria-live="off">
+            <dl>
+              <div><dt>Device</dt><dd data-out="type">move over the surface</dd></div>
+              <div class="bar"><dt>Pressure</dt><dd data-out="pressure">0.000</dd></div>
+              <div><dt>Tilt X / Y</dt><dd data-out="tilt">0° / 0°</dd></div>
+              <div><dt>Altitude / Azimuth</dt><dd data-out="angles">90° / 0°</dd></div>
+              <div><dt>Twist</dt><dd data-out="twist">0°</dd></div>
+              <div><dt>Barrel pressure</dt><dd data-out="tangential">0.00</dd></div>
+              <div><dt>Contact</dt><dd data-out="contact">—</dd></div>
+              <div><dt>Active strokes</dt><dd data-out="active">0</dd></div>
+              <div><dt>Samples</dt><dd data-out="rate">0 /s</dd></div>
+              <div><dt>Pointer</dt><dd data-out="id">—</dd></div>
+              <div class="wide"><dt>Controller</dt><dd data-out="gamepad">Press any button on a controller</dd></div>
+            </dl>
+            <div class="gp" hidden></div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <p class="eyebrow">Colophon</p>
+      <p class="big">All colour on this page is made by light: dispersion, caustics and your own fingers.</p>
+      <ul class="colophon">
+        <li><b>Rendering</b> WebGL 2 via three.js r187 (MIT), hand-written GLSL, CSS <code>backdrop-filter</code>, SVG filters</li>
+        <li><b>Input</b> Pointer Events (pressure, tilt, twist, coalesced samples), Touch Events, Gamepad API with rumble, keyboard</li>
+        <li><b>Access</b> Honours reduced motion and high contrast; every stage is focusable and described; resolution adapts to your device</li>
+        <li><b>Type</b> Instrument Serif, Inter, JetBrains Mono — self-hosted (SIL OFL). No trackers, cookies or third-party requests.</li>
+      </ul>
+      <p class="controls"><b>Controller</b> Left stick: cursor · A / RT: press (analog) · Right stick: orbit or scroll · LB/RB or D-pad: previous / next section</p>
+    </div>
+  </footer>
+
+  <div class="pad-cursor" aria-hidden="true"></div>
+
+  <svg class="defs" width="0" height="0" aria-hidden="true" focusable="false">
+    <filter id="lens-filter" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+      <feImage x="0" y="0" width="220" height="220" preserveAspectRatio="none" result="map"/>
+      <feDisplacementMap in="SourceGraphic" in2="map" scale="70" xChannelSelector="R" yChannelSelector="G" result="dr"/>
+      <feDisplacementMap in="SourceGraphic" in2="map" scale="76" xChannelSelector="R" yChannelSelector="G" result="dg"/>
+      <feDisplacementMap in="SourceGraphic" in2="map" scale="82" xChannelSelector="R" yChannelSelector="G" result="db"/>
+      <feColorMatrix in="dr" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0" result="r"/>
+      <feColorMatrix in="dg" type="matrix" values="0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0" result="g"/>
+      <feColorMatrix in="db" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0" result="b"/>
+      <feComposite in="r" in2="g" operator="arithmetic" k2="1" k3="1" result="rg"/>
+      <feComposite in="rg" in2="b" operator="arithmetic" k2="1" k3="1"/>
+    </filter>
+  </svg>
+</body>
+</html>
