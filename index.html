@@ -10,6 +10,8 @@
   <meta property="og:description" content="Glass, water, ink and light, rendered live in your browser. Works with mouse, pen, touch, keyboard and controller.">
   <link rel="preload" href="fonts/instrument-serif-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/instrument-serif-latin-400-italic.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/jetbrains-mono-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="modulepreload" href="vendor/three.min.js">
   <link rel="stylesheet" href="style.css">
   <script type="importmap">{ "imports": { "three": "./vendor/three.min.js" } }</script>
@@ -62,17 +64,11 @@
 
     <section id="glass" aria-labelledby="glass-title">
       <canvas class="glass-light" aria-hidden="true"></canvas>
-      <div class="glass-bg" aria-hidden="true">
-        <p>Refraction — Dispersion — Caustics — Reflection — Refraction — Dispersion — Caustics — Reflection —</p>
-        <p>Transmission · Index 1.50 · Abbe 30 · Fresnel · Transmission · Index 1.50 · Abbe 30 · Fresnel ·</p>
-        <p>Light, bent — Light, split — Light, focused — Light, bent — Light, split — Light, focused —</p>
-      </div>
-      <div class="lens" aria-hidden="true"></div>
       <div class="wrap">
         <header class="section-head glass">
           <p class="eyebrow">04 — Glass</p>
           <h2 id="glass-title">Interfaces made of <em>glass</em>, not pixels.</h2>
-          <p>The panes frost whatever moves behind them in real time. The lens is an SVG displacement map applied to the live page, split per colour channel so its rim disperses light. Tilt and highlights follow your pointer — press with a pen and the glass gives way.</p>
+          <p>Everything behind these panes is frosted. The lens is clear glass — move it with your cursor, pen, finger or controller and it magnifies the light beneath, splits it into colours at the rim, and wipes a window in the frost that fogs back up a few seconds later. The panes bend the page at their edges; press with a pen and they give way.</p>
           <div class="controls-row">
             <label class="control">Refraction <input id="refraction" class="glass-range" type="range" min="0" max="2.5" step="0.05" value="1"></label>
             <label class="control switch"><input id="frost" type="checkbox" role="switch" checked><span aria-hidden="true"></span>Frosted</label>

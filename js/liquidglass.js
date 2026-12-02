@@ -74,7 +74,8 @@ export function droplet() {
   let x = -100, y = -100, vx = 0, vy = 0, tx = -100, ty = -100, show = 0, want = 0, press = 0, squash = 1, last = '';
   addEventListener('pointermove', e => {
     tx = e.clientX; ty = e.clientY;
-    want = e.pointerType === 'mouse' && !e.target.closest?.('canvas.ink, input, textarea, select') ? 1 : 0;
+    // steps aside where something else is the glass cursor (the lens, the glass-ink nib) or over form controls
+    want = e.pointerType === 'mouse' && !e.target.closest?.('#glass, canvas.ink, input, textarea, select') ? 1 : 0;
     if (show === 0 && want) { x = tx; y = ty; }
   }, { passive: true });
   addEventListener('pointerdown', e => { if (e.pointerType === 'mouse') press = 1; });

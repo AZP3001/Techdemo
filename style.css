@@ -85,7 +85,7 @@ html .refract {
   -webkit-backdrop-filter: saturate(1.4) brightness(1.03); backdrop-filter: saturate(1.4) brightness(1.03);
   background: linear-gradient(135deg, rgb(255 255 255 / 0.3), rgb(255 255 255 / 0) 40%, rgb(255 255 255 / 0.08));
 }
-html.clear-glass .refract { -webkit-backdrop-filter: var(--refract) saturate(1.4); backdrop-filter: var(--refract) saturate(1.4); }
+html.clear-glass .refract { -webkit-backdrop-filter: blur(0.4px) var(--refract) saturate(1.4); backdrop-filter: blur(0.4px) var(--refract) saturate(1.4); }
 
 /* ——— Header ——— */
 .nav {
@@ -108,7 +108,7 @@ html.clear-glass .refract { -webkit-backdrop-filter: var(--refract) saturate(1.4
 
 /* ——— Full-bleed stages ——— */
 .stage {
-  position: relative; min-height: 100svh; overflow: hidden;
+  position: relative; min-height: 100svh; overflow: hidden; overflow: clip;
   touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent;
 }
 .stage > canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; opacity: 0; transition: opacity 1.2s var(--ease); }
@@ -151,31 +151,12 @@ html.clear-glass .refract { -webkit-backdrop-filter: var(--refract) saturate(1.4
 .dark .overlay p:not(.eyebrow):not(.hint) { color: #b9bec6; max-width: 40ch; margin-top: 1.4rem; }
 
 /* ——— Glass section ——— */
-#glass { position: relative; overflow: hidden; padding: clamp(120px, 16vh, 180px) 0 clamp(80px, 12vh, 140px); background: var(--paper-hi); }
-.glass-bg { position: absolute; inset: 0; display: grid; align-content: space-around; pointer-events: none; }
-.glass-bg p {
-  font: italic clamp(5rem, 16vw, 15rem)/0.9 var(--serif); white-space: nowrap; color: var(--ink);
-  translate: calc(var(--shift, 0) * -18vw - 10vw) 0;
-  animation: drift 60s linear infinite alternate;
-}
-.glass-bg p:nth-child(2) { font: 400 clamp(1.6rem, 4vw, 3.5rem)/1 var(--mono); letter-spacing: -0.02em; translate: calc(var(--shift, 0) * 22vw - 30vw) 0; animation-direction: alternate-reverse; color: var(--ink-2); }
-.glass-bg p:nth-child(3) { translate: calc(var(--shift, 0) * -10vw - 40vw) 0; animation-duration: 80s; }
-@keyframes drift { to { transform: translateX(-30vw); } }
-
-.lens {
-  position: absolute; z-index: 0; left: 0; top: 0; width: 220px; height: 220px; border-radius: 50%; pointer-events: none;
-  -webkit-backdrop-filter: blur(10px) saturate(1.6) brightness(1.08);
-  backdrop-filter: blur(10px) saturate(1.6) brightness(1.08);
-  box-shadow:
-    inset 0 0 0 1px rgb(255 255 255 / 0.5),
-    inset 6px 10px 14px -6px rgb(255 255 255 / 0.85),
-    inset -8px -12px 20px -8px rgb(16 18 22 / 0.28),
-    0 30px 50px -20px rgb(16 18 22 / 0.35),
-    0 2px 6px rgb(16 18 22 / 0.12);
-  will-change: transform;
-}
-.lens.refract, .droplet.refract { --blur: 0px; }
-.glass-light { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+#glass { position: relative; overflow: hidden; overflow: clip; background: var(--paper-hi); }
+#glass > .wrap { padding: clamp(120px, 16vh, 180px) 0 clamp(80px, 12vh, 140px); }
+/* The wall behind the panes: one viewport tall and pinned while the section scrolls past, so the GPU only ever
+   draws what is on screen, at full device resolution */
+.glass-light { position: sticky; top: 0; display: block; width: 100%; height: 100vh; height: 100lvh; margin-bottom: -100vh; margin-bottom: -100lvh; }
+.droplet.refract { --blur: 0.4px; } /* a hair of blur hides the nearest-neighbour sampling of SVG displacement */
 
 .wrap { position: relative; z-index: 1; width: min(1240px, 100% - 2 * var(--gutter)); margin: 0 auto; }
 .section-head { max-width: 46rem; margin-bottom: clamp(40px, 7vh, 80px); }
@@ -209,6 +190,10 @@ html.clear-glass .refract { -webkit-backdrop-filter: var(--refract) saturate(1.4
 .card {
   --rx: 0deg; --ry: 0deg; --p: 0; --mx: 50%; --my: 0%;
   position: relative; padding: 26px 26px 30px; border-radius: 24px; min-height: 230px; overflow: hidden;
+  background-image:
+    linear-gradient(105deg, transparent 38%, rgb(255 255 255 / 0.5) 47%, rgb(255 255 255 / 0.12) 52%, transparent 62%),
+    linear-gradient(135deg, rgb(255 255 255 / 0.42), rgb(255 255 255 / 0.05) 42%, rgb(255 255 255 / 0.16));
+  background-size: 300% 100%, auto; background-position: 130% 0, 0 0;
   transform: rotateX(var(--rx)) rotateY(var(--ry)) translateZ(calc(var(--p) * -40px));
   transition: transform .5s var(--ease);
   transform-style: preserve-3d;
@@ -300,23 +285,33 @@ footer .big { font: clamp(2rem, 4.4vw, 4rem)/1.02 var(--serif); color: #f1f2f4; 
 }
 @media (prefers-contrast: more) {
   :root { --glass: rgb(255 255 255 / 0.94); --glass-edge: var(--ink); --ink-2: #22262c; --ink-3: #3a3f47; }
-  html .refract, .glass, .lens { -webkit-backdrop-filter: none; backdrop-filter: none; }
+  html .refract, .glass { -webkit-backdrop-filter: none; backdrop-filter: none; }
   .droplet { display: none; }
   .dark .eyebrow, .dark .hint, .dark .overlay p:not(.eyebrow):not(.hint) { color: #fff; }
 }
 @media (forced-colors: active) {
-  .lens, .glass-bg, .droplet { display: none; }
+  .droplet { display: none; }
   .card, .pane, .readout, .surface { border: 1px solid CanvasText; }
 }
 
 /* ——— Text comes into focus as it scrolls in, like glass clearing ——— */
 @supports (animation-timeline: view()) {
   @media (prefers-reduced-motion: no-preference) {
-    :is(#glass, #input, footer) :is(h2, .section-head > p, .card, .lab > *, .colophon li, .big) {
-      animation: focus-in linear both;
+    :is(#glass, #input, footer) :is(h2, .section-head > p, .colophon li, .big) {
+      animation: focus-in linear backwards; /* backwards: nothing (not even blur(0)) lingers once revealed */
       animation-timeline: view();
       animation-range: entry 0% cover 16%;
     }
+    /* glass panes rise without blur: a filter would cut them off from the page they frost */
+    .lab > * { animation: rise-in linear backwards; animation-timeline: view(); animation-range: entry 0% entry 80%; }
+    /* cards also catch a glint of light that sweeps across them as they scroll past */
+    .card { animation: rise-in linear backwards, glint linear both; animation-timeline: view(), view(); animation-range: entry 0% entry 80%, cover 0% cover 100%; }
   }
 }
 @keyframes focus-in { from { opacity: 0; filter: blur(16px); translate: 0 48px; } }
+@keyframes rise-in { from { opacity: 0; translate: 0 60px; } }
+@keyframes glint { from { background-position: 130% 0, 0 0; } to { background-position: -30% 0, 0 0; } }
+
+/* The hero arrives in focus as the glass pours in */
+.hero h1 { animation: focus-in 1.6s var(--ease) 0.2s backwards; }
+.hero .overlay > p, .scroll-cue { animation: focus-in 1.6s var(--ease) 0.5s backwards; }

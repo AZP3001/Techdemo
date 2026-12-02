@@ -1,6 +1,6 @@
 // 02 Liquid — a wave equation solved on the GPU; the surface refracts (with dispersion) and focuses light.
 import * as THREE from 'three';
-import { makeRenderer, fit, trackPointers, reduced, clamp } from './common.js';
+import { makeRenderer, fit, trackPointers, reduced, clamp, CAUSTIC } from './common.js';
 import { rumble } from './pad.js';
 
 const MAX_DROPS = 24;
@@ -27,27 +27,42 @@ void main(){
   gl_FragColor = s;
 }`;
 
-const VIEW = /* glsl */ `
-uniform sampler2D uH, uFloor; uniform vec2 uTexel; uniform float uTime, uAmbient, uAspect;
+// Slopes and curvature per simulation cell. Stored in their own texture so the view can interpolate them:
+// smooth shading at any zoom, no faceting between cells.
+const NORMALS = /* glsl */ `
+uniform sampler2D uH; uniform vec2 uTexel;
 varying vec2 vUv;
 float H(vec2 p){ return texture2D(uH, p).r; }
 void main(){
   float h = H(vUv), hl = H(vUv - vec2(uTexel.x, 0.0)), hr = H(vUv + vec2(uTexel.x, 0.0));
   float hd = H(vUv - vec2(0.0, uTexel.y)), hu = H(vUv + vec2(0.0, uTexel.y));
-  vec2 g = vec2(hr - hl, hu - hd);
+  gl_FragColor = vec4(hr - hl, hu - hd, hl + hr + hd + hu - 4.0*h, h);
+}`;
+
+const VIEW = /* glsl */ `
+uniform sampler2D uN, uFloor; uniform vec2 uRes; uniform float uTime, uAmbient, uAspect;
+varying vec2 vUv;
+${CAUSTIC}
+void main(){
+  vec4 s = texture2D(uN, vUv);
+  vec2 g = s.xy;
+  float lap = s.z;
   vec2 q = vUv*vec2(uAspect, 1.0)*7.0; // faint ambient swell so the surface is never dead flat
   g += uAmbient*0.0035*vec2(sin(q.x*1.3 + uTime*0.9) + sin(q.y*0.7 + q.x*0.4 - uTime*0.6),
                             cos(q.y*1.1 - uTime*0.8) + cos(q.x*0.6 - q.y*0.5 + uTime*0.5));
-  vec3 n = normalize(vec3(-g*14.0, 1.0));
+  vec3 n = normalize(vec3(-g*17.0, 1.0));
 
   // refraction, one sample per channel: shorter wavelengths bend further (dispersion)
   vec2 o = n.xy*vec2(1.0/uAspect, 1.0)*0.06;
   vec3 col = vec3(texture2D(uFloor, vUv + o*0.90).r, texture2D(uFloor, vUv + o).g, texture2D(uFloor, vUv + o*1.12).b);
 
-  // caustics: a converging surface focuses light onto the floor
-  float lap = hl + hr + hd + hu - 4.0*h;
-  col *= 1.0 + clamp(-lap*55.0, -0.3, 0.75);
+  // caustics: sunlight netted on the pool floor (bent along with it), and ripples focusing light as they pass
+  vec2 fp = (vUv + o)*uRes/230.0;
+  col *= 0.95 + 0.16*causticK(fp, uTime*0.4, 1.2, 3.0);
+  col *= 1.0 + clamp(-lap*80.0, -0.3, 0.75);
   col *= vec3(0.935, 0.975, 1.0); // water swallows a little red
+  vec2 edge = min(vUv, 1.0 - vUv)*vec2(uAspect, 1.0);
+  col *= mix(0.9, 1.0, smoothstep(0.0, 0.32, min(edge.x, edge.y))); // deeper toward the walls
 
   // reflection: Fresnel-weighted soft sky and a sharp sun glint
   vec3 r = reflect(vec3(0.0, 0.0, -1.0), n);
@@ -72,24 +87,26 @@ export function liquid(section) {
     vertexShader: VERT, fragmentShader: SIM,
     uniforms: { uPrev: { value: null }, uTexel: { value: new THREE.Vector2() }, uAspect: { value: 1 }, uCount: { value: 0 }, uDrops: { value: drops } },
   });
+  const normals = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: NORMALS, uniforms: { uH: { value: null }, uTexel: sim.uniforms.uTexel } });
   const view = new THREE.ShaderMaterial({
     vertexShader: VERT, fragmentShader: VIEW,
-    uniforms: { uH: { value: null }, uFloor: { value: null }, uTexel: { value: new THREE.Vector2() }, uTime: { value: 0 }, uAmbient: { value: 1 }, uAspect: { value: 1 } },
+    uniforms: { uN: { value: null }, uFloor: { value: null }, uRes: { value: new THREE.Vector2() }, uTime: { value: 0 }, uAmbient: { value: 1 }, uAspect: { value: 1 } },
   });
 
-  let a, b, aspect = 1;
+  let a, b, nrm, aspect = 1;
   function layout() {
     const w = canvas.clientWidth, h = canvas.clientHeight;
     aspect = w / h;
-    // one simulation cell per ~3 CSS px: ripples travel at a speed that feels physical on any screen
-    const sw = Math.min(640, Math.ceil(w / 3)), sh = Math.max(2, Math.round(sw / aspect));
-    a?.dispose(); b?.dispose();
+    // one simulation cell per ~2.5 CSS px: ripples travel at a speed that feels physical on any screen
+    const sw = Math.min(760, Math.ceil(w / 2.5)), sh = Math.max(2, Math.round(sw / aspect));
+    a?.dispose(); b?.dispose(); nrm?.dispose();
     const opts = { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false };
     a = new THREE.WebGLRenderTarget(sw, sh, opts);
     b = new THREE.WebGLRenderTarget(sw, sh, opts);
+    nrm = new THREE.WebGLRenderTarget(sw, sh, opts);
     sim.uniforms.uTexel.value.set(1 / sw, 1 / sh);
-    view.uniforms.uTexel.value.set(1 / sw, 1 / sh);
     sim.uniforms.uAspect.value = view.uniforms.uAspect.value = aspect;
+    view.uniforms.uRes.value.set(w, h);
     view.uniforms.uFloor.value?.dispose();
     view.uniforms.uFloor.value = drawFloor(w, h);
   }
@@ -145,9 +162,13 @@ export function liquid(section) {
         [a, b] = [b, a];
       }
       count = 0;
+      quad.material = normals;
+      normals.uniforms.uH.value = a.texture;
+      renderer.setRenderTarget(nrm);
+      renderer.render(scene, camera);
       renderer.setRenderTarget(null);
       quad.material = view;
-      view.uniforms.uH.value = a.texture;
+      view.uniforms.uN.value = nrm.texture;
       view.uniforms.uTime.value = t;
       view.uniforms.uAmbient.value = reduced ? 0 : 1;
       renderer.render(scene, camera);

@@ -1,6 +1,6 @@
 // 01 Prism — a liquid glass body with real transmission and dispersion, floating over an op-art plate.
 import * as THREE from 'three';
-import { makeRenderer, fit, studioEnv, trackPointers, firstContact, reduced, damp, clamp, CAUSTIC } from './common.js';
+import { makeRenderer, fit, studioEnv, trackPointers, firstContact, reduced, damp, clamp, tilt, CAUSTIC } from './common.js';
 import { pad, rumble } from './pad.js';
 
 const PAPER = '#e8eaed', INK = '#101216';
@@ -122,7 +122,8 @@ export function prism(section) {
   gems.rotation.x = 0.25;
 
   // Layout: where the glass sits, and the plate texture drawn to match the viewport.
-  let focus = { u: 0.66, v: 0.5 };
+  let focus = { u: 0.66, v: 0.5 }, base = 1, shadowR = 0.2;
+  const O = 1.12; // plate overscan, so the camera can drift for parallax without showing its edge
   function layout() {
     const w = canvas.clientWidth, h = canvas.clientHeight, aspect = w / h, portrait = aspect < 0.9;
     focus = portrait ? { u: 0.5, v: 0.25 } : { u: 0.67, v: 0.5 };
@@ -130,24 +131,28 @@ export function prism(section) {
     const tan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
     const vh0 = 2 * tan * camera.position.z, vw0 = vh0 * aspect;
     const vhP = 2 * tan * (camera.position.z - plate.position.z);
-    plate.scale.set(vhP * aspect, vhP, 1);
+    plate.scale.set(vhP * aspect * O, vhP * O, 1);
     group.position.set((focus.u - 0.5) * vw0, (0.5 - focus.v) * vh0, 0);
-    group.scale.setScalar(0.33 * Math.min(block.w * vw0, block.h * vh0));
-    const R = (group.scale.x * 1.1) / vh0; // shadow radius as a fraction of the screen height
-    cast.uShadow.value.set(focus.u + (0.42 * R) / aspect, 1 - focus.v - 0.55 * R, R);
+    base = 0.33 * Math.min(block.w * vw0, block.h * vh0);
+    const R = (base * 1.1) / vh0; // shadow radius as a fraction of the screen height
+    const toPlate = f => 0.5 + (f - 0.5) / O;
+    shadowR = R / O;
+    cast.uShadow.value.set(toPlate(focus.u + (0.42 * R) / aspect), toPlate(1 - focus.v - 0.55 * R), shadowR);
     cast.uAspect.value = aspect;
 
-    const k = Math.min(2048 / w, Math.min(devicePixelRatio, 2));
+    const k = Math.min(2048 / (w * O), Math.min(devicePixelRatio, 2));
     const c = document.createElement('canvas');
-    c.width = Math.round(w * k); c.height = Math.round(h * k);
+    c.width = Math.round(w * k * O); c.height = Math.round(h * k * O);
     const ctx = c.getContext('2d');
     ctx.fillStyle = PAPER; ctx.fillRect(0, 0, c.width, c.height);
-    const bx = (focus.u - block.w / 2) * c.width, by = (focus.v - block.h / 2) * c.height, bw = block.w * c.width, bh = block.h * c.height;
+    const sw0 = w * k, sh0 = h * k; // the on-screen part of the plate, centred in the overscanned canvas
+    ctx.translate((c.width - sw0) / 2, (c.height - sh0) / 2);
+    const bx = (focus.u - block.w / 2) * sw0, by = (focus.v - block.h / 2) * sh0, bw = block.w * sw0, bh = block.h * sh0;
     const n = portrait ? 11 : 13, sw = bw / (n * 2 - 1);
     ctx.fillStyle = INK;
     for (let i = 0; i < n; i++) ctx.fillRect(bx + i * 2 * sw, by, sw, bh);
     // technical-drawing furniture: frame, ticks, aperture circle, captions
-    const lw = Math.max(1, c.width / 1600), m = sw * 0.9, fs = Math.max(10, c.width / 120);
+    const lw = Math.max(1, sw0 / 1600), m = sw * 0.9, fs = Math.max(10, sw0 / 120);
     ctx.strokeStyle = 'rgba(16,18,22,.4)'; ctx.lineWidth = lw;
     ctx.strokeRect(bx - m, by - m, bw + 2 * m, bh + 2 * m);
     for (let i = 0; i <= n * 2 - 1; i++) { ctx.beginPath(); ctx.moveTo(bx + i * sw, by - m); ctx.lineTo(bx + i * sw, by - m - (i % 2 ? sw * 0.25 : sw * 0.5)); ctx.stroke(); }
@@ -168,7 +173,7 @@ export function prism(section) {
   // Input
   const contacts = trackPointers(section, { down: c => c.type === 'gamepad' && rumble(0.25) });
   const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), hit = new THREE.Vector3(), local = new THREE.Vector3(), sphere = new THREE.Sphere();
-  let rotX = 0.15, rotY = 0, velX = 0, velY = 0, leanX = 0, leanY = 0, pulse = 0, drag = null;
+  let rotX = 0.15, rotY = 0, velX = 0, velY = 0, leanX = 0, leanY = 0, pulse = 0, drag = null, intro = reduced ? 1 : -0.25;
   canvas.addEventListener('keydown', e => {
     const k = { ArrowLeft: [0, -2.5], ArrowRight: [0, 2.5], ArrowUp: [-2, 0], ArrowDown: [2, 0] }[e.key];
     if (k) { velX += k[0]; velY += k[1]; e.preventDefault(); }
@@ -203,6 +208,15 @@ export function prism(section) {
       if (pad.orbit === section) { velY += pad.rx * dt * 9; velX += pad.ry * dt * 9; press = Math.max(press, pad.rt); }
       if (!drag) { velX = damp(velX, 0, 1.6, dt); velY = damp(velY, 0, 1.1, dt); }
       pulse = damp(pulse, 0, 3, dt);
+      // on arrival the glass pours itself into shape: an elastic swell, wobbling as it settles
+      intro = Math.min(1, intro + dt / 2.4);
+      const i = Math.max(intro, 0), grow = i >= 1 ? 1 : 1 + Math.pow(2, -10 * i) * Math.sin((i * 10 - 0.75) * 2.0944);
+      group.scale.setScalar(base * Math.max(0.02, grow));
+      cast.uShadow.value.z = shadowR * Math.max(0.02, grow); // the shadow grows with the glass
+      pulse = Math.max(pulse, (1 - i) * 0.9);
+      // parallax: the eye drifts with the pointer (or the phone's tilt), so the glass floats in front of the plate
+      camera.position.x = damp(camera.position.x, (c && c.type !== 'touch' ? (c.nx - 0.5) * 0.5 : 0) + tilt.x * 0.35, 3, dt);
+      camera.position.y = damp(camera.position.y, (c && c.type !== 'touch' ? (0.5 - c.ny) * 0.32 : 0) - tilt.y * 0.25, 3, dt);
 
       rotY += velY * dt + (reduced ? 0 : dt * 0.12);
       rotX = clamp(rotX + velX * dt, -1.1, 1.1);

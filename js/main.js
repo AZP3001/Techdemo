@@ -51,13 +51,14 @@ const navIO = new IntersectionObserver(es => es.forEach(e => {
 document.querySelectorAll('main > section').forEach(s => navIO.observe(s));
 
 let last = performance.now(), slow = 0;
+const pinned = new URLSearchParams(location.search).has('hq'); // ?hq keeps full resolution (recordings, screenshots)
 requestAnimationFrame(function loop(now) {
   const dt = Math.min((now - last) / 1000, 0.1);
   last = now;
   pollPad(dt);
   // adaptive resolution: sustained long frames step the render scale down (never back up, to avoid flicker)
   slow = dt > 1 / 45 ? slow + 1 : Math.max(0, slow - 0.5);
-  if (slow > 45 && quality.scale > 0.55) { quality.scale -= 0.15; slow = 0; }
+  if (slow > 45 && quality.scale > 0.75 && !pinned) { quality.scale -= 0.15; slow = 0; } // floor 0.7: never visibly soft
   for (const d of demos) if (d.visible) d.frame(now / 1000, dt);
   requestAnimationFrame(loop);
 });

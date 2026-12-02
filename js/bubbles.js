@@ -1,7 +1,7 @@
 // 03 Bubbles — soap films: thin-film interference colours that swirl as the film drains. Pop them, blow new ones,
 // push them around with the air your pointer drags along, and tilt your phone to make them rise sideways.
 import * as THREE from 'three';
-import { makeRenderer, fit, trackPointers, firstContact, reduced, damp, clamp } from './common.js';
+import { makeRenderer, fit, trackPointers, firstContact, reduced, damp, clamp, tilt, askTilt } from './common.js';
 import { pad, rumble } from './pad.js';
 
 const SPRAY = 480;
@@ -129,7 +129,6 @@ export function bubbles(section) {
     }
     return best;
   };
-  let tiltAsked = false;
   const contacts = trackPointers(section, {
     down: c => {
       const b = hitTest(c);
@@ -138,18 +137,7 @@ export function bubbles(section) {
       const spare = B.find(o => o.pop >= 0) || B.reduce((a, o) => (o.y > a.y ? o : a)); // reuse a popped or the highest film
       spawn(spare, P.x, P.y, true);
     },
-    up: () => {
-      if (tiltAsked) return;
-      tiltAsked = true; // iOS asks for motion permission once, from a gesture
-      if (typeof window.DeviceOrientationEvent?.requestPermission === 'function') DeviceOrientationEvent.requestPermission().catch(() => {});
-    },
-  });
-  let tilt = 0;
-  addEventListener('deviceorientation', e => {
-    if (e.gamma == null) return;
-    const a = screen.orientation?.angle || 0;
-    // shortcut: left/right tilt only; a full gravity vector needs devicemotion, whose axes differ between platforms
-    tilt = clamp(-(a === 90 ? e.beta : a === 270 ? -e.beta : e.gamma) / 35, -1.6, 1.6);
+    up: askTilt, // iOS asks for motion permission once, from a gesture
   });
   const gust = { x: 0, y: 0 };
   canvas.addEventListener('keydown', e => {
@@ -175,7 +163,7 @@ export function bubbles(section) {
       }
       const slow = reduced ? 0.3 : 1;
       uTime.value += dt * slow;
-      upX = damp(upX, tilt, 3, dt);
+      upX = damp(upX, -tilt.x * 1.4, 3, dt); // films rise toward the raised side
       const c = firstContact(contacts);
       let press = 0;
       if (c) {

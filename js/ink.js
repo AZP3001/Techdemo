@@ -38,8 +38,13 @@ vec3 paper(vec2 px){ // the sketchbook: warm white with a dot grid, refracted be
 }
 void main(){
   vec2 e = 1.0/uRes, px = vec2(vUv.x, 1.0 - vUv.y)*uRes;
-  float h = H(vUv), hl = H(vUv - vec2(e.x, 0.0)), hr = H(vUv + vec2(e.x, 0.0)), hd = H(vUv - vec2(0.0, e.y)), hu = H(vUv + vec2(0.0, e.y));
-  vec3 n = normalize(vec3(-(hr - hl)*9.0, -(hu - hd)*9.0, 1.0));
+  // Sobel slope over a 3×3 neighbourhood: smooth, round-looking beads instead of stair-stepped shading
+  float h = H(vUv);
+  float a = H(vUv + vec2(-e.x, e.y)), b = H(vUv + vec2(0.0, e.y)), c = H(vUv + e);
+  float d = H(vUv - vec2(e.x, 0.0)), f = H(vUv + vec2(e.x, 0.0));
+  float g0 = H(vUv - e), i0 = H(vUv - vec2(0.0, e.y)), j0 = H(vUv + vec2(e.x, -e.y));
+  vec2 grad = vec2(c + 2.0*f + j0 - a - 2.0*d - g0, a + 2.0*b + c - g0 - 2.0*i0 - j0)*0.25;
+  vec3 n = normalize(vec3(-grad*9.0, 1.0));
   float glass = smoothstep(0.0, 0.05, h);
   vec2 o = vec2(n.x, -n.y)*h*30.0; // refraction; red bends least, blue most
   vec3 col = vec3(paper(px + o*0.88).r, paper(px + o).g, paper(px + o*1.14).b);
@@ -67,6 +72,8 @@ export function ink(section) {
   // Offscreen: bead heights (CSS px) and glass tint (half res); the GPU turns them into glass.
   const hc = document.createElement('canvas'), tc = document.createElement('canvas');
   const hx = hc.getContext('2d'), tx = tc.getContext('2d');
+  const K = Math.min(devicePixelRatio, 2); // height map texels per CSS px: crisp bead edges on sharp screens
+  let cw = 0, ch = 0;
   const renderer = makeRenderer(canvas, { antialias: false });
   const u = { uH: { value: null }, uT: { value: null }, uRes: { value: new THREE.Vector2(1, 1) } };
   const scene = new THREE.Scene();
@@ -78,10 +85,11 @@ export function ink(section) {
 
   function resize() {
     const w = canvas.clientWidth, h = canvas.clientHeight;
-    if (!w || (w === hc.width && h === hc.height)) return;
+    if (!w || (w === cw && h === ch)) return;
+    cw = w; ch = h;
     const keepH = hc.width ? copy(hc) : null, keepT = tc.width ? copy(tc) : null;
-    hc.width = w; hc.height = h; tc.width = Math.ceil(w / 2); tc.height = Math.ceil(h / 2);
-    hx.fillStyle = '#000'; hx.fillRect(0, 0, w, h);
+    hc.width = Math.round(w * K); hc.height = Math.round(h * K); tc.width = Math.ceil(w / 2); tc.height = Math.ceil(h / 2);
+    hx.fillStyle = '#000'; hx.fillRect(0, 0, hc.width, hc.height);
     if (keepH) hx.drawImage(keepH, 0, 0);
     if (keepT) tx.drawImage(keepT, 0, 0);
     hx.globalCompositeOperation = 'lighten'; // overlapping stamps keep the highest surface
@@ -118,7 +126,7 @@ export function ink(section) {
     for (let i = 1; i <= steps; i++) {
       const f = i / steps, x = a.x + (b.x - a.x) * f, y = a.y + (b.y - a.y) * f, rx = a.rx + (b.rx - a.rx) * f, ry = a.ry + (b.ry - a.ry) * f;
       const lvl = Math.round(clamp(rx / 14, 0, 1) * (LEVELS - 1)), cs = Math.cos(b.rot), sn = Math.sin(b.rot);
-      hx.setTransform(cs, sn, -sn, cs, x, y);
+      hx.setTransform(cs * K, sn * K, -sn * K, cs * K, x * K, y * K);
       hx.drawImage(sprites[lvl], -rx, -ry, rx * 2, ry * 2);
       if (s.color) { tx.beginPath(); tx.ellipse(x / 2, y / 2, rx / 2, ry / 2, b.rot, 0, Math.PI * 2); tx.fill(); }
     }

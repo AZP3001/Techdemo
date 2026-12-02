@@ -108,15 +108,33 @@ export function trackPointers(el, { down, up } = {}) {
   return contacts;
 }
 
+// Device tilt on phones and tablets, -1..1 per screen axis. iOS needs askTilt() from a tap first.
+export const tilt = { x: 0, y: 0 };
+addEventListener('deviceorientation', e => {
+  if (e.gamma == null) return;
+  const a = screen.orientation?.angle || 0;
+  // shortcut: Euler angles mapped for upright use; a true gravity vector needs devicemotion, whose axes differ by platform
+  const side = a === 90 ? e.beta : a === 270 ? -e.beta : e.gamma, fwd = a === 90 ? -e.gamma : a === 270 ? e.gamma : e.beta - 50;
+  tilt.x = clamp(side / 35, -1, 1);
+  tilt.y = clamp(fwd / 35, -1, 1);
+});
+let asked = false;
+export function askTilt() {
+  if (asked) return;
+  asked = true;
+  if (typeof window.DeviceOrientationEvent?.requestPermission === 'function') DeviceOrientationEvent.requestPermission().catch(() => {});
+}
+
 export const firstContact = contacts => {
   for (const c of contacts.values()) if (c.down) return c;
   return contacts.values().next().value;
 };
 
 // Animated caustic network: bright where neighbouring Voronoi cells meet, domain-warped so lines curve like light under water.
+// causticK(p, t, width, sharpness): small width / sharpness give the soft light seen through frosted glass.
 export const CAUSTIC = /* glsl */ `
 vec2 cHash(vec2 p){ return fract(sin(vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3))))*43758.5453); }
-float caustic(vec2 p, float t){
+float causticK(vec2 p, float t, float w, float e){
   p += 0.35*vec2(sin(p.y*1.7 + t*0.8), cos(p.x*1.3 - t*0.7));
   vec2 i = floor(p), f = fract(p);
   float d1 = 8.0, d2 = 8.0;
@@ -126,5 +144,6 @@ float caustic(vec2 p, float t){
     float d = length(g + o - f);
     if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) { d2 = d; }
   }
-  return pow(clamp(1.0 - (d2 - d1)*1.8, 0.0, 1.0), 7.0);
-}`;
+  return pow(clamp(1.0 - (d2 - d1)*w, 0.0, 1.0), e);
+}
+float caustic(vec2 p, float t){ return causticK(p, t, 1.8, 7.0); }`;
