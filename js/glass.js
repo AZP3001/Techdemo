@@ -177,18 +177,20 @@ export function glass(section) {
   }
 
   const contacts = trackPointers(section);
-  let x = 0, y = 0, s = 0, init = false, lx = null, ly = null;
+  let x = 0, y = 0, s = 0, init = false, lx = null, ly = null, seen = -99, hx = 0, hy = 0;
   return {
     frame(t, dt) {
       if (fit(renderer) || dirty || section.clientWidth !== W || section.clientHeight !== H) { layout(); dirty = false; }
       const r = section.getBoundingClientRect(), c = firstContact(contacts);
-      // follow the pointer; otherwise drift on a slow figure-eight through what's on screen
-      const top = clamp(-r.top, 0, Math.max(0, H - innerHeight));
-      const tx = c ? c.nx * W : W * (0.5 + (reduced ? 0.22 : 0.3 * Math.sin(t * 0.31))),
-        ty = c ? c.ny * H : top + innerHeight * (0.5 + (reduced ? 0.1 : 0.22 * Math.sin(t * 0.62)));
+      // follow the pointer; stay put for a few seconds after it leaves (a lifted finger), then drift on a slow
+      // figure-eight through whatever is on screen
+      if (c) { seen = t; hx = c.nx * W; hy = c.ny * H; }
+      const top = clamp(-r.top, 0, Math.max(0, H - innerHeight)), held = t - seen < 3.5;
+      const tx = held ? hx : W * (0.5 + (reduced ? 0.22 : 0.3 * Math.sin(t * 0.31))),
+        ty = held ? hy : top + innerHeight * (0.5 + (reduced ? 0.1 : 0.22 * Math.sin(t * 0.62)));
       if (!init) { x = tx; y = ty; init = true; }
-      x = damp(x, tx, c ? 14 : 2, dt);
-      y = damp(y, ty, c ? 14 : 2, dt);
+      x = damp(x, tx, held ? 14 : 2, dt);
+      y = damp(y, ty, held ? 14 : 2, dt);
       s = damp(s, c?.down ? c.pressure : 0, 10, dt);
       const R = clamp(Math.min(W, innerHeight) * 0.15, 80, 135) * (1 + s * 0.15);
 
