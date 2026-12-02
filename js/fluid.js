@@ -143,7 +143,8 @@ export function fluid(section) {
 
   // Input: hovering stirs the water, pressing pours ink (pen pressure: more ink, a wider stream)
   let next = 0;
-  const contacts = trackPointers(section, {
+  const contacts = trackPointers(section, { // smoke and ink: silk
+    grit: 0.05,
     down: c => {
       if (c.ui) return; // pressing a button is not pouring ink
       c.ink = INKS[next++ % INKS.length];

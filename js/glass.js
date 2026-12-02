@@ -177,7 +177,7 @@ export function glass(section) {
     u.uSize.value.set(W, H);
   }
 
-  const contacts = trackPointers(section, { detent: 48 });
+  const contacts = trackPointers(section, { grit: 0.4 }); // glass: a little bite
   let x = 0, y = 0, s = 0, init = false, lx = null, ly = null, seen = -99, hx = 0, hy = 0;
   return {
     frame(t, dt) {

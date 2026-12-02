@@ -121,7 +121,7 @@ export function liquid(section) {
     addDrop(c.nx, c.ny, clamp(0.025 + c.size / canvas.clientHeight, 0.025, 0.08), -(0.35 + c.pressure * 0.9));
     haptic(0.3 + c.pressure * 0.7, c.type, 50);
   };
-  const contacts = trackPointers(section, { down: splash });
+  const contacts = trackPointers(section, { grit: 0.16, down: splash }); // water: soft
   const last = new Map();
   canvas.addEventListener('keydown', e => {
     if (e.key === ' ' || e.key === 'Enter') { rain = 1.2; e.preventDefault(); }

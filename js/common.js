@@ -68,18 +68,17 @@ export function studioEnv(renderer) {
 // Contact: { id, type, nx, ny (0..1 in el), down, pressure (0..1), size (px radius, touch only), run, ui (started on a control) }
 // run changes whenever a contact reappears after a pause (a pen lifted out of range and put down elsewhere):
 // anything that joins positions into a stroke must not join across runs.
-export function trackPointers(el, { down, up, detent = 20 } = {}) {
+export function trackPointers(el, { down, up, grit = 0.3 } = {}) {
   const contacts = new Map();
   let penActive = false; // pointerdown fires before touchstart; skip the touch twin of a pen
   const put = (id, x, y, props) => {
     const r = el.getBoundingClientRect(), now = performance.now();
-    const c = contacts.get(id) || { id, run: 0, trav: 0 };
+    const c = contacts.get(id) || { id, run: 0 };
     if (!c.t || now - c.t > 250) c.run++;
     c.t = now;
-    if (props.down && (props.type === 'touch' || props.type === 'pen') && c.px !== undefined && scrollY === c.sy) {
-      c.trav += Math.hypot(x - c.px, y - c.py);
-      if (detent && c.trav > detent) { c.trav = 0; tap(0.12); }
-    }
+    if (props.down && (props.type === 'touch' || props.type === 'pen') && c.px !== undefined && scrollY === c.sy)
+      texture((Math.hypot(x - c.px, y - c.py) / Math.max(now - c.lt, 4)) * 1000, grit * (0.6 + (props.pressure || 0.5) * 0.8));
+    c.lt = now;
     if (!props.down || c.px === undefined) c.sy = scrollY; // a drag that scrolls the page is scrolling, not a gesture to tick
     c.px = x; c.py = y;
     Object.assign(c, { nx: (x - r.left) / r.width, ny: (y - r.top) / r.height }, props);
@@ -154,13 +153,30 @@ export function askTilt() {
 
 // Phone haptics (Android, Vibration API). Short pulses read as crisp clicks on modern linear motors; strength makes
 // them longer, and heavy hits get a second, softer pulse like an aftershock. One click is let finish before the next.
-let lastTap = 0;
+let lastTap = 0, tapUntil = 0, lastGrain = 0;
 export function tap(strength = 0.3) {
   if (!prefs.haptics || !navigator.vibrate) return;
   const now = performance.now(), s = clamp(strength, 0, 1);
   if (now - lastTap < 30 && s < 0.7) return;
   lastTap = now;
-  navigator.vibrate(s > 0.7 ? [Math.round(22 + s * 18), 45, 12] : Math.round(12 + s * 26));
+  const p = s > 0.7 ? [Math.round(22 + s * 18), 45, 12] : [Math.round(12 + s * 26)];
+  tapUntil = now + p.reduce((a, b) => a + b, 0);
+  navigator.vibrate(p);
+}
+
+// Texture: what Android's own keyboards and pen apps do during a drag — a stream of tiny low ticks. The faster you
+// move, the denser the grain; grit (surface roughness × pressure) lengthens each tick. Each call replaces the
+// stream, so refreshing it while you move feels continuous, and it fades out on its own a beat after you stop.
+export function texture(speed, grit = 0.3) {
+  if (!prefs.haptics || !navigator.vibrate || grit <= 0) return;
+  const now = performance.now();
+  if (now < tapUntil || now - lastGrain < 60) return; // never cut a click short; ~16 refreshes a second
+  const rate = clamp(speed * 0.09, 0, 170);           // grains per second
+  if (rate < 10) return;
+  lastGrain = now;
+  const on = Math.round(3 + clamp(grit, 0, 1) * 7), gap = Math.max(3, Math.round(1000 / rate) - on), p = [];
+  for (let t = 0; t < 130; t += on + gap) p.push(on, gap);
+  navigator.vibrate(p);
 }
 
 export const firstContact = contacts => {

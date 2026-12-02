@@ -91,7 +91,8 @@ export function field(section) {
   let target = 0, since = 0;
   const morph = () => { target = Math.floor(target) + 1; since = 0; };
   let start = null;
-  const contacts = trackPointers(section, {
+  const contacts = trackPointers(section, { // fine sand
+    grit: 0.22,
     down: c => { start = { x: c.nx, y: c.ny }; haptic(0.15, c.type, 25); },
     up: c => { if (start && Math.hypot(c.nx - start.x, c.ny - start.y) < 0.012) { morph(); haptic(0.4, c.type, 70); } start = null; },
   });

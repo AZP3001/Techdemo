@@ -129,7 +129,8 @@ export function bubbles(section) {
     }
     return best;
   };
-  const contacts = trackPointers(section, {
+  const contacts = trackPointers(section, { // air: barely there
+    grit: 0.1,
     down: c => {
       const b = hitTest(c);
       if (b) return pop(b, c.type);

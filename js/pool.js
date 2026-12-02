@@ -2,7 +2,7 @@
 // traces its own rays (refracted down into the pool, reflected up to the sky), and the light the ripples focus is
 // projected onto the tiles as real caustics. Grab a ball, drop it in, push it under.
 import * as THREE from 'three';
-import { makeRenderer, fit, trackPointers, firstContact, reduced, damp, clamp } from './common.js';
+import { makeRenderer, fit, trackPointers, firstContact, reduced, damp, clamp, texture } from './common.js';
 import { pad, rumble, haptic } from './pad.js';
 
 const N = innerWidth < 700 ? 192 : 256; // simulation cells across the pool
@@ -262,6 +262,7 @@ export function pool(section) {
   };
   const drop = (x, z, radius, strength) => { if (nDrops < 8) drops[nDrops++].set(x, z, radius, strength); };
   const contacts = trackPointers(section, {
+    grit: 0.2,
     down: c => {
       // controller: A grabs (RT alone only pushes a held ball down)
       if (owner !== null || c.ui || (c.type === 'gamepad' && !pad.a)) return;
@@ -358,6 +359,7 @@ export function pool(section) {
           }
           // you feel the water: a rumble that grows with how fast the ball is dragged through it
           const wet = clamp((grabbed.r - target.y) / (2 * grabbed.r), 0, 1), speed = target.distanceTo(grabbed.p) / Math.max(dt, 1 / 120);
+          if (c.type === 'touch' || c.type === 'pen') texture(speed * 260, 0.15 + wet * 0.7); // the water drags back
           if (c.type === 'gamepad') rumble(Math.max(wet * 0.08, wet > 0.05 ? Math.min(0.6, wet * speed * 0.35) : 0), 60, pad.rt * 0.6);
           target.x = clamp(target.x, -1 + grabbed.r, 1 - grabbed.r);
           target.z = clamp(target.z, -1 + grabbed.r, 1 - grabbed.r);
