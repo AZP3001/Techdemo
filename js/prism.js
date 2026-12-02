@@ -1,6 +1,6 @@
 // 01 Prism — a liquid glass body with real transmission and dispersion, floating over an op-art plate.
 import * as THREE from 'three';
-import { makeRenderer, fit, studioEnv, trackPointers, firstContact, reduced, damp, clamp } from './common.js';
+import { makeRenderer, fit, studioEnv, trackPointers, firstContact, reduced, damp, clamp, CAUSTIC } from './common.js';
 import { pad, rumble } from './pad.js';
 
 const PAPER = '#e8eaed', INK = '#101216';
@@ -59,6 +59,27 @@ export function prism(section) {
   scene.add(plate);
 
   const uniforms = { uTime: { value: 0 }, uHover: { value: 0 }, uPress: { value: 0 }, uPointer: { value: new THREE.Vector3(0, 0, 1) } };
+
+  // The body throws light onto the plate (lit from the top left): a soft shadow, a caustic web focused inside it,
+  // and a spectral rim where light refracted at its edge splits into colours.
+  const cast = { uShadow: { value: new THREE.Vector3(0.7, 0.4, 0.2) }, uAspect: { value: 1 } };
+  plate.material.onBeforeCompile = s => {
+    Object.assign(s.uniforms, cast, { uTime: uniforms.uTime, uPress: uniforms.uPress });
+    s.fragmentShader = s.fragmentShader
+      .replace('void main() {', `uniform vec3 uShadow; uniform float uAspect, uTime, uPress;\n${CAUSTIC}\nvoid main() {`)
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        vec2 dq = (vMapUv - uShadow.xy)*vec2(uAspect, 1.0)/uShadow.z;
+        float r = length(dq);
+        if (r < 1.6) {
+          diffuseColor.rgb *= 1.0 - 0.24*smoothstep(1.05, 0.3, r);
+          vec2 cp = dq*2.4;
+          float ct = uTime*0.55;
+          vec3 c = vec3(caustic(cp, ct), caustic(cp*1.035, ct), caustic(cp*1.07, ct));
+          diffuseColor.rgb += c*smoothstep(0.8, 0.1, r)*(0.35 + 0.6*uPress);
+          float e = r - 0.92;
+          diffuseColor.rgb += (0.13 + 0.2*uPress)*vec3(exp(-pow((e + 0.035)*22.0, 2.0)), exp(-pow(e*22.0, 2.0)), exp(-pow((e - 0.035)*22.0, 2.0)));
+        }`);
+  };
   const glass = new THREE.MeshPhysicalMaterial({
     roughness: 0.03, transmission: 1, thickness: 1.6, ior: 1.5, dispersion: 5,
     attenuationColor: new THREE.Color('#dfe8f2'), attenuationDistance: 4, specularIntensity: 1,
@@ -112,6 +133,9 @@ export function prism(section) {
     plate.scale.set(vhP * aspect, vhP, 1);
     group.position.set((focus.u - 0.5) * vw0, (0.5 - focus.v) * vh0, 0);
     group.scale.setScalar(0.33 * Math.min(block.w * vw0, block.h * vh0));
+    const R = (group.scale.x * 1.1) / vh0; // shadow radius as a fraction of the screen height
+    cast.uShadow.value.set(focus.u + (0.42 * R) / aspect, 1 - focus.v - 0.55 * R, R);
+    cast.uAspect.value = aspect;
 
     const k = Math.min(2048 / w, Math.min(devicePixelRatio, 2));
     const c = document.createElement('canvas');

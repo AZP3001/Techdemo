@@ -52,10 +52,13 @@ export function pollPad(dt) {
   if (lx || ly || down || wasDown) fire('pointermove', el, down ? pressure : 0);
   if (down && !wasDown) {
     fire('pointerdown', el, pressure);
-    el?.closest('a, button, [tabindex]')?.focus({ preventScroll: true });
+    el?.closest('a, button, input, [tabindex]')?.focus({ preventScroll: true });
   }
   if (!down && wasDown) fire('pointerup', el, 0);
-  if (hit(0)) (el?.closest('a, button, summary, label') || null)?.click();
+  if (hit(0)) (el?.closest('a, button, summary, label, input:not([type=range])') || null)?.click();
+  // D-pad left/right nudges a focused slider
+  const range = document.activeElement?.type === 'range' ? document.activeElement : null;
+  if (range && (hit(14) || hit(15))) { hit(14) ? range.stepDown() : range.stepUp(); range.dispatchEvent(new Event('input', { bubbles: true })); }
   wasDown = down;
 
   // Right stick scrolls wherever it is not orbiting a 3D stage

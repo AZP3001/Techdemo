@@ -8,6 +8,7 @@ attribute vec3 aA, aB, aC; attribute float aR;
 uniform float uTime, uMorph, uForce, uRadius, uSize;
 uniform vec3 uRayO, uRayD;
 varying float vFade, vR;
+varying vec3 vCol;
 vec3 shape(float i){ return i < 0.5 ? aA : (i < 1.5 ? aB : aC); }
 void main(){
   float i0 = mod(floor(uMorph), 3.0);
@@ -24,17 +25,22 @@ void main(){
   gl_PointSize = uSize*(0.55 + aR*0.9)/-mv.z;
   vFade = smoothstep(10.5, 5.0, -mv.z);
   vR = aR;
+  // pearlescent: thin-film colour from the angle between the particle's outward direction and the eye
+  vec4 wp = modelMatrix*vec4(p, 1.0);
+  float ct = abs(dot(normalize(mat3(modelMatrix)*p), normalize(cameraPosition - wp.xyz)));
+  vCol = 0.72 + 0.28*cos(6.2831*(ct*1.3 + aR*0.25 + vec3(0.0, 0.33, 0.67)));
 }`;
 
 const FRAG = /* glsl */ `
 uniform vec3 uInk;
 varying float vFade, vR;
+varying vec3 vCol;
 void main(){
   vec2 q = gl_PointCoord*2.0 - 1.0;
   float r2 = dot(q, q);
   if (r2 > 1.0) discard;
   float lit = 0.78 + 0.22*(-q.x - q.y)*0.7; // tiny lit bead, light from the top left
-  gl_FragColor = vec4(uInk*lit, smoothstep(1.0, 0.45, r2)*(0.25 + 0.6*vFade));
+  gl_FragColor = vec4(mix(uInk, vCol, 0.35)*lit, smoothstep(1.0, 0.45, r2)*(0.25 + 0.6*vFade));
 }`;
 
 function shapes(n) {

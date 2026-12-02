@@ -16,9 +16,9 @@ export function makeRenderer(canvas, opts = {}) {
 }
 
 // Match the drawing buffer to the canvas' CSS size × DPR × quality. Returns true when it changed.
-export function fit(renderer, camera) {
+export function fit(renderer, camera, scale = 1) {
   const c = renderer.domElement;
-  const dpr = Math.min(devicePixelRatio, 2) * quality.scale;
+  const dpr = Math.min(devicePixelRatio, 2) * quality.scale * scale;
   const w = c.clientWidth, h = c.clientHeight;
   if (!w || !h || (Math.floor(w * dpr) === c.width && Math.floor(h * dpr) === c.height)) return false;
   renderer.setPixelRatio(dpr);
@@ -67,7 +67,8 @@ export function trackPointers(el, { down, up } = {}) {
   el.addEventListener('pointerdown', e => {
     if (e.pointerType === 'touch') return;
     if (e.pointerType === 'pen') penActive = true;
-    if (e.isTrusted) el.setPointerCapture(e.pointerId);
+    // capture keeps drags alive outside the stage, but must not steal clicks from links and controls inside it
+    if (e.isTrusted && !e.target.closest('a, button, input, label, select, textarea')) el.setPointerCapture(e.pointerId);
     down?.(put(e.pointerId, e.clientX, e.clientY, fromPointer(e)));
   });
   el.addEventListener('pointermove', e => {
@@ -111,3 +112,19 @@ export const firstContact = contacts => {
   for (const c of contacts.values()) if (c.down) return c;
   return contacts.values().next().value;
 };
+
+// Animated caustic network: bright where neighbouring Voronoi cells meet, domain-warped so lines curve like light under water.
+export const CAUSTIC = /* glsl */ `
+vec2 cHash(vec2 p){ return fract(sin(vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3))))*43758.5453); }
+float caustic(vec2 p, float t){
+  p += 0.35*vec2(sin(p.y*1.7 + t*0.8), cos(p.x*1.3 - t*0.7));
+  vec2 i = floor(p), f = fract(p);
+  float d1 = 8.0, d2 = 8.0;
+  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+    vec2 g = vec2(float(x), float(y));
+    vec2 o = 0.5 + 0.42*sin(t + 6.2831*cHash(i + g));
+    float d = length(g + o - f);
+    if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) { d2 = d; }
+  }
+  return pow(clamp(1.0 - (d2 - d1)*1.8, 0.0, 1.0), 7.0);
+}`;

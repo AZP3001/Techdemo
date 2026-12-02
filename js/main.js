@@ -1,25 +1,40 @@
-// One render loop for the whole page: only visible stages draw, resolution drops if frames run long.
+// One render loop for the whole page: stages start when they come near the viewport, only visible ones draw,
+// and resolution drops if frames run long.
 import { quality } from './common.js';
 import { pollPad } from './pad.js';
+import { liquidGlass, droplet } from './liquidglass.js';
 import { prism } from './prism.js';
 import { liquid } from './liquid.js';
+import { bubbles } from './bubbles.js';
 import { glass } from './glass.js';
 import { field } from './field.js';
 import { ink } from './ink.js';
 
 const demos = [];
-const io = new IntersectionObserver(es => es.forEach(e => (e.target.demo.visible = e.isIntersecting)), { rootMargin: '120px' });
-for (const [id, init] of Object.entries({ prism, liquid, glass, field, input: ink })) {
-  const el = document.getElementById(id);
+const start = (el, init) => {
   try {
     el.demo = init(el);
     demos.push(el.demo);
-    io.observe(el);
+    seen.observe(el);
   } catch (err) {
-    console.warn(`${id}: falling back to static`, err);
+    console.warn(`${el.id}: falling back to static`, err);
     el.classList.add('fallback');
   }
-}
+};
+const seen = new IntersectionObserver(es => es.forEach(e => e.target.demo && (e.target.demo.visible = e.isIntersecting)), { rootMargin: '120px' });
+const inits = { prism, liquid, bubbles, glass, field, input: ink };
+// build each stage about a screen ahead of arrival, so shader compiles never land mid-scroll
+const near = new IntersectionObserver(es => es.forEach(e => {
+  if (!e.isIntersecting) return;
+  near.unobserve(e.target);
+  start(e.target, inits[e.target.id]);
+}), { rootMargin: '100% 0px' });
+for (const id in inits) near.observe(document.getElementById(id));
+
+// Every pane on the page is liquid glass (refractive rims in Chromium, frosted elsewhere)
+for (const el of document.querySelectorAll('.glass')) liquidGlass(el, el.classList.contains('nav') ? { bevel: 16, strength: 26 } : { bevel: 30, strength: 52 });
+const drop = droplet();
+if (drop) demos.push(drop);
 
 // Input chips in the header light up for every kind of input the page has seen.
 const mark = type => document.querySelector(`[data-chip="${type}"]`)?.classList.add('on');
