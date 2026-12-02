@@ -155,7 +155,7 @@ export function ink(section) {
     if (s) for (const ev of evs) {
       const p = nib(ev, s.p);
       s.trav += Math.hypot(p.x - s.p.x, p.y - s.p.y);
-      if (s.trav > 26 && e.pointerType !== 'mouse') { s.trav = 0; tap(0.06 + ev.pressure * 0.25); } // grain of the paper, firmer as you press
+      if (s.trav > 14 && e.pointerType !== 'mouse') { s.trav = 0; tap(0.06 + ev.pressure * 0.25); } // grain of the paper, firmer as you press
       segment(s, s.p, p); s.p = p;
     }
     // hover preview of the nib (mouse and hovering pens)

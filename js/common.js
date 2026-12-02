@@ -68,7 +68,7 @@ export function studioEnv(renderer) {
 // Contact: { id, type, nx, ny (0..1 in el), down, pressure (0..1), size (px radius, touch only), run, ui (started on a control) }
 // run changes whenever a contact reappears after a pause (a pen lifted out of range and put down elsewhere):
 // anything that joins positions into a stroke must not join across runs.
-export function trackPointers(el, { down, up, detent = 36 } = {}) {
+export function trackPointers(el, { down, up, detent = 20 } = {}) {
   const contacts = new Map();
   let penActive = false; // pointerdown fires before touchstart; skip the touch twin of a pen
   const put = (id, x, y, props) => {
@@ -105,6 +105,7 @@ export function trackPointers(el, { down, up, detent = 36 } = {}) {
     const c = contacts.get(e.pointerId);
     if (!c) return;
     c.down = false; c.pressure = 0;
+    if (e.pointerType === 'pen') tap(0.08); // the release click
     up?.(c);
     if (e.pointerType !== 'mouse' || e.type === 'pointercancel') contacts.delete(e.pointerId);
   };
@@ -118,7 +119,7 @@ export function trackPointers(el, { down, up, detent = 36 } = {}) {
       const id = 't' + t.identifier;
       if (e.type === 'touchend' || e.type === 'touchcancel') {
         const c = contacts.get(id);
-        if (c) { contacts.delete(id); c.down = false; up?.(c); }
+        if (c) { contacts.delete(id); c.down = false; tap(0.08); up?.(c); } // the release click
         continue;
       }
       if (e.type === 'touchstart') contacts.delete(id); // a fresh finger starts a fresh drag

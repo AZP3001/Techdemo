@@ -50,6 +50,7 @@ const links = new Map([...document.querySelectorAll('.nav a[href^="#"]')].map(a 
 const navList = document.querySelector('.nav nav');
 const navIO = new IntersectionObserver(es => es.forEach(e => {
   if (!e.isIntersecting) return;
+  tap(0.3); // a click as each section arrives
   links.forEach((a, id) => (id === e.target.id ? a.setAttribute('aria-current', 'true') : a.removeAttribute('aria-current')));
   const a = links.get(e.target.id); // on narrow screens the nav scrolls: keep the current section's link in view
   if (a && navList.scrollWidth > navList.clientWidth) navList.scrollTo({ left: a.offsetLeft - (navList.clientWidth - a.offsetWidth) / 2, behavior: 'smooth' });
@@ -108,3 +109,17 @@ addEventListener('keydown', e => {
 // Every control answers with a click; sliders tick once per step, like detents
 addEventListener('click', e => { if (e.target.closest?.('a, button, label, summary, input:not([type=range])')) tap(0.3); }, true);
 addEventListener('input', e => { if (e.target.type === 'range') tap(0.1); }, true);
+
+// Scrolling ratchets: a light tick every 120 px, like a wheel with notches
+let notch = scrollY;
+addEventListener('scroll', () => { if (Math.abs(scrollY - notch) > 120) { notch = scrollY; tap(0.04); } }, { passive: true });
+
+// Test button in settings: says whether the browser supports, blocks or sends vibration
+document.getElementById('buzz-test')?.addEventListener('click', () => {
+  const out = document.getElementById('buzz-status');
+  if (!navigator.vibrate) return (out.textContent = 'This browser has no vibration (iPhone, or a desktop).');
+  const sent = navigator.vibrate([80, 60, 80, 60, 160]);
+  out.textContent = sent
+    ? 'Sent. Felt nothing? Your phone is muting it: leave Mute mode, raise Settings › Sounds and vibration › Vibration intensity, or turn off Do not disturb.'
+    : 'Blocked by the browser. Tap the page once, then try again.';
+});
