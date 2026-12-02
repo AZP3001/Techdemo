@@ -247,7 +247,7 @@ export function pool(section) {
   function layout() {
     const w = canvas.clientWidth, h = canvas.clientHeight, aspect = w / h;
     dist = clamp(4.1 / Math.min(1, aspect * 1.05), 4.1, 7.5);
-    if (aspect > 1) camera.setViewOffset(w, h, -w * 0.16, 0, w, h); else camera.setViewOffset(w, h, 0, -h * 0.14, w, h);
+    if (aspect > 1) camera.setViewOffset(w, h, -w * 0.16, 0, w, h); else camera.setViewOffset(w, h, 0, -h * 0.26, w, h); // below the caption
   }
 
   // Input: grab a ball (drag it, lift it, press harder to push it under), drag water to make waves, drag the deck to orbit
