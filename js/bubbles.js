@@ -137,7 +137,7 @@ export function bubbles(section) {
       ray.ray.intersectPlane(plane, P);
       const spare = B.find(o => o.pop >= 0) || B.reduce((a, o) => (o.y > a.y ? o : a)); // reuse a popped or the highest film
       spawn(spare, P.x, P.y, true);
-      effect('plip', 0.15, c.type); // a new film, blown
+      effect('swell', 0.5, c.type); // a new film, blown
     },
     up: askTilt, // iOS asks for motion permission once, from a gesture
   });

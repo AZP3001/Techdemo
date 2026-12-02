@@ -118,7 +118,8 @@ export function liquid(section) {
   const splash = c => {
     if (c.ui) return;
     addDrop(c.nx, c.ny, clamp(0.025 + c.size / canvas.clientHeight, 0.025, 0.08), -(0.35 + c.pressure * 0.9));
-    effect('splash', 0.2 + c.pressure * 0.6, c.type);
+    const s = Math.min(1, 0.15 + c.pressure * 0.6 + c.size / 60);
+    effect(s > 0.6 ? 'splash' : 'plip', s, c.type);
   };
   const contacts = trackPointers(section, { surface: SURFACES.water, down: splash });
   const last = new Map();
@@ -146,8 +147,12 @@ export function liquid(section) {
       // rain when nobody is touching (or on Space)
       idle = contacts.size ? 0 : idle + dt;
       rain = Math.max(0, rain - dt);
-      if ((rain > 0 && Math.random() < 0.5) || (!reduced && idle > 3 && Math.random() < dt * 1.6))
-        addDrop(Math.random(), Math.random(), 0.01 + Math.random() * 0.02, -(0.15 + Math.random() * 0.3));
+      const asked = rain > 0 && Math.random() < 0.5;
+      if (asked || (!reduced && idle > 3 && Math.random() < dt * 1.6)) {
+        const s = Math.random();
+        if (asked) effect('drip', 0.25 + s * 0.6, undefined, true); // rain you asked for ticks as each drop lands (idle rain stays quiet)
+        addDrop(Math.random(), Math.random(), 0.01 + s * 0.02, -(0.15 + s * 0.3));
+      }
 
       // 2 steps at 60 Hz, scaled so 120 Hz screens don't run the water faster
       const steps = clamp(Math.round(dt * 120), 1, 4);

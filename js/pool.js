@@ -257,15 +257,17 @@ export function pool(section) {
     }
   }
   function flySpray(dt) {
+    let landed = 0;
     for (let i = 0; i < SPRAY; i++) {
       if (sl[i] <= 0) continue;
       sv[i * 3 + 1] -= 4.5 * dt;
       for (let k = 0; k < 3; k++) sp[i * 3 + k] += sv[i * 3 + k] * dt;
       sl[i] = Math.max(0.01, sl[i] - dt * 0.6);
       const x = sp[i * 3], y = sp[i * 3 + 1], z = sp[i * 3 + 2], inside = Math.abs(x) < 1 && Math.abs(z) < 1;
-      if (y < (inside ? 0 : RIM) && sv[i * 3 + 1] < 0) { if (inside) drop(x, z, 0.025, -0.0035); sl[i] = 0; } // lands: a ripple, or gone on the deck
+      if (y < (inside ? 0 : RIM) && sv[i * 3 + 1] < 0) { if (inside) { drop(x, z, 0.025, -0.0035); landed++; } sl[i] = 0; } // lands: a ripple, or gone on the deck
     }
     sprayGeo.attributes.position.needsUpdate = sprayGeo.attributes.life.needsUpdate = true;
+    if (landed) effect('drip', Math.min(1, 0.2 + landed * 0.12), pad.connected ? 'gamepad' : who, true); // felt as they land, a tick per frame
   }
 
   const balls = BALLS.map((b, i) => {
@@ -287,7 +289,7 @@ export function pool(section) {
   // Input: grab a ball (drag it, lift it, press harder to push it under), drag water to make waves, drag the deck to orbit
   const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), hit = new THREE.Vector3(), sphere = new THREE.Sphere();
   const water = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), dragPlane = new THREE.Plane(), offset = new THREE.Vector3(), target = new THREE.Vector3();
-  let mode = null, owner = null, grabbed = null, lastX = 0, lastY = 0, lastRun = -1, nDrops = 0, carryY = 0.3, who = 'mouse';
+  let dial = 0, mode = null, owner = null, grabbed = null, lastX = 0, lastY = 0, lastRun = -1, nDrops = 0, carryY = 0.3, who = 'mouse';
   const aim = (nx, ny) => { ndc.set(nx * 2 - 1, 1 - ny * 2); ray.setFromCamera(ndc, camera); };
   const pick = (assist = 1.15) => { // the controller gets a wider target: a thumbstick is not a mouse
     let best = null, bd = Infinity;
@@ -296,7 +298,7 @@ export function pool(section) {
   };
   const drop = (x, z, radius, strength) => { if (nDrops < 8) drops[nDrops++].set(x, z, radius, strength); };
   const contacts = trackPointers(section, {
-    surface: c => (c.id === owner && grabbed ? null : SURFACES.water), // while a ball is held, the ball's drag is what you feel
+    surface: c => (c.id === owner && (grabbed || mode === 'orbit') ? null : SURFACES.water), // a held ball's drag, or the dial, is what you feel
     down: c => {
       // controller: A grabs (RT alone only pushes a held ball down)
       if (owner !== null || c.ui || (c.type === 'gamepad' && !pad.a)) return;
@@ -412,6 +414,8 @@ export function pool(section) {
           if (moved > 0.002) drop(hit.x, hit.z, 0.05, -Math.min(moved * 0.5, 0.02) * (0.6 + c.pressure));
         } else if (mode === 'orbit' && c.run === lastRun && dt > 0) {
           vTheta = damp(vTheta, (-(c.nx - lastX) * 5) / dt, 30, dt);
+          dial += Math.abs(c.nx - lastX) * 5 + Math.abs(c.ny - lastY) * 3;
+          if (dial > 0.07) { dial = 0; effect('tick', 0.45, c.type, true); } // the camera turns in notches, like a dial
           vPhi = damp(vPhi, ((c.ny - lastY) * 3) / dt, 30, dt);
         }
         lastX = c.nx; lastY = c.ny; lastRun = c.run;

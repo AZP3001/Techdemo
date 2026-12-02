@@ -60,6 +60,8 @@ const SFX = {
   click:   s => { tone(2100, 1500, 0.018, 0.07 + 0.06 * s); hiss(0.006, 0.05, 'highpass', 3000); },
   press:   s => { tone(240, 150, 0.06, 0.14 + 0.1 * s); hiss(0.012, 0.04, 'lowpass', 1800); },
   release: s => tone(1500, 1100, 0.012, 0.04 + 0.04 * s),
+  drip:    s => tone(1800 + 900 * s, 2600 + 900 * s, 0.018, 0.03 + 0.04 * s),                            // a droplet: a tiny bright plink
+  swell:   s => hiss(0.32, 0.05 + 0.05 * s, 'bandpass', 500, 1400, 0.8),                                  // breath into a film
   detent:  s => tone(950, 760, 0.03, 0.06 + 0.05 * s),
   pop:     s => { tone(650 + 400 * s, 2300, 0.024, 0.12 + 0.1 * s); hiss(0.01, 0.08, 'highpass', 2600); },  // a film snapping
   plip:    s => tone(320, 1100 + 600 * s, 0.07, 0.14 + 0.12 * s),                                        // a drop: pitch rises as its bubble rings
@@ -77,7 +79,7 @@ export function sfx(name, s = 0.5) { if (live()) SFX[name]?.(Math.min(1, Math.ma
 
 // scrub colours per surface: filter, frequency, Q, loudness at full speed
 const SCRUB = {
-  silk: ['lowpass', 650, 0.7, 0.05], air: ['lowpass', 380, 0.7, 0.035], water: ['bandpass', 850, 0.6, 0.11], sand: ['highpass', 2600, 0.7, 0.08],
+  squeak: ['bandpass', 3200, 9, 0.05], silk: ['lowpass', 650, 0.7, 0.05], air: ['lowpass', 380, 0.7, 0.035], water: ['bandpass', 850, 0.6, 0.11], sand: ['highpass', 2600, 0.7, 0.08],
   glass: ['bandpass', 3900, 7, 0.04], paper: ['bandpass', 2700, 0.9, 0.1], rubber: ['bandpass', 1100, 1.2, 0.08],
 };
 export function scrubAt(kind, level) {

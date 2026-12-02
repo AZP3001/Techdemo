@@ -126,11 +126,11 @@ export function trackPointers(el, { down, up, surface } = {}) { // surface: a SU
         continue;
       }
       if (e.type === 'touchstart') contacts.delete(id); // a fresh finger starts a fresh drag
-      const c = put(id, t.clientX, t.clientY, {
-        type: 'touch', down: true, ui: !!t.target.closest?.(CONTROLS),
-        pressure: t.force > 0 ? t.force : 0.5,
-        size: Math.max(t.radiusX || 0, t.radiusY || 0),
-      });
+      const size = Math.max(t.radiusX || 0, t.radiusY || 0), was = contacts.get(id);
+      // finger pressure: the screen's force where it measures one, else the contact patch, which grows as you press harder
+      const pressure = t.force > 0 && t.force < 1 ? t.force : size && was?.size0 ? clamp(0.5 + (size / was.size0 - 1) * 1.6, 0.12, 1) : 0.5;
+      const c = put(id, t.clientX, t.clientY, { type: 'touch', down: true, ui: !!t.target.closest?.(CONTROLS), pressure, size });
+      c.size0 ??= size || undefined;
       if (e.type === 'touchstart') down?.(c);
     }
   };
@@ -159,30 +159,40 @@ export function askTilt() {
 // Android's Vibration API can only switch the motor on and off, so every feel here is shaped in time. Pulse width is
 // strength: a 3 ms pulse never spins a linear motor up to full force, a 16 ms one does. Pulse spacing is texture.
 // Controllers can set motor strength directly; they get the same effects through a rumble hook from pad.js.
-let rumbleHook = null, busyUntil = 0, busyLevel = 0, grains = null;
+let rumbleHook = null, busyUntil = 0, busyLevel = 0;
 export const setRumble = f => (rumbleHook = f);
 const gain = () => prefs.hapticGain ?? 1;
 const w = ms => Math.max(1, Math.round(ms * gain()));
 const total = p => p.reduce((a, b) => a + b, 0);
 
 // Designed effects, each an envelope of pulses (ms on, ms off, …). s is how hard: 0 … 1.
+const rnd = (a, b) => a + Math.random() * (b - a);
 const FX = {
-  tick:    s => [w(3 + 3 * s)],                                   // a fine notch: slider steps, scroll
+  tick:    s => [w(3 + 3 * s)],                                   // a fine notch: slider steps, scroll, a dial
   click:   s => [w(8 + 8 * s)],                                   // buttons, links, toggles
   press:   s => [w(9 + 11 * s)],                                  // a finger or nib landing on a scene
-  release: s => [w(4 + 3 * s)],                                   // lifting off: lighter than the press
+  release: s => [w(3 + 3 * s)],                                   // lifting off: lighter than the press
   detent:  s => [w(11 + 7 * s)],                                  // a section settling into view
-  pop:     s => [w(3 + 4 * s), 9, w(6 + 9 * s)],                  // a film snapping: two tiny pulses, the second sharper
-  plip:    s => [w(7 + 7 * s), 26, w(3 + 2 * s)],                 // a drop landing in liquid
+  drip:    s => [w(2 + 3 * s)],                                   // one droplet landing: rain, spray falling back
+  pop:     s => [w(2 + 3 * s), 6, w(4 + 6 * s)],                  // a soap film snapping: two tiny snaps, the second sharper
+  // a drop: the touch, then the little bloop of its air bubble ringing out and fading
+  plip:    s => [w(4 + 5 * s), 14, w(2), 5, w(3 + s), 4, w(4 + 2 * s), 4, w(3 + s), 6, w(2), 9, w(1.5)],
   grab:    s => [w(9 + 7 * s), 14, w(4)],                         // catching hold of something
-  knock:   s => [w(9 + 19 * s)],                                  // two hard things meeting
-  thud:    s => [w(20 + 18 * s), 16, w(8 + 7 * s), 22, w(4)],     // a heavy impact and its aftershock
-  splash:  s => [w(12 + 18 * s), 10, w(9 + 10 * s), 14, w(6 + 6 * s), 18, w(4 + 3 * s), 24, w(2 + 2 * s)], // a burst that decays
-  whoosh:  s => [3, 30, 4, 22, 6, 16, 8, 12, 10, 12, 8, 16, 6, 22, 4, 30, 3].map((v, i) => (i % 2 ? v : w(v * (0.6 + s)))), // swells and fades
+  knock:   s => [w(6 + 14 * s), 8, w(2 + s)],                     // ceramic: hard and short, with a faint ring
+  thud:    s => [w(22 + 18 * s), 10, w(10 + 6 * s), 18, w(4)],    // a heavy impact and its aftershock
+  // the hit, a chaotic burst that dies down, then droplets landing one by one
+  splash:  s => {
+    const p = [w(14 + 20 * s)];
+    for (let k = 0; k < 6 + 6 * s; k++) p.push(Math.round(rnd(3, 7) + k * 1.5), w(rnd(2, 7) * (1 - k / 14) * (0.6 + s)));
+    for (let k = 0; k < 2 + 4 * s; k++) p.push(Math.round(rnd(25, 70)), w(rnd(1.5, 3)));
+    return p;
+  },
+  swell:   s => { const p = []; for (let k = 0; k < 16; k++) { const e = Math.sin((k / 15) * Math.PI); p.push(w(1 + e * (3 + 4 * s)), Math.round(9 - e * 4)); } return p; }, // a soft rise and fall: a film being blown
+  whoosh:  s => { const p = []; for (let k = 0; k < 36; k++) { const e = Math.sin((k / 35) * Math.PI) ** 1.5; p.push(w(1 + e * (5 + 5 * s)), Math.round(11 - e * 6)); } return p; },
 };
 // the same effects on a controller: [heavy motor, light motor, ms]
-const PADFX = { tick: [0, 0.22, 18], click: [0, 0.45, 28], press: [0.15, 0.5, 40], release: [0, 0.28, 22], detent: [0.2, 0.4, 45], pop: [0, 0.75, 32],
-  plip: [0.1, 0.45, 45], grab: [0.3, 0.5, 50], knock: [0.6, 0.6, 45], thud: [1, 0.6, 130], splash: [0.8, 0.9, 160], whoosh: [0.2, 0.5, 240] };
+const PADFX = { tick: [0, 0.22, 18], click: [0, 0.45, 28], press: [0.15, 0.5, 40], release: [0, 0.28, 22], detent: [0.2, 0.4, 45], drip: [0, 0.3, 16],
+  pop: [0, 0.75, 32], plip: [0.1, 0.45, 70], grab: [0.3, 0.5, 50], knock: [0.6, 0.6, 45], thud: [1, 0.6, 130], splash: [0.8, 0.9, 220], swell: [0.1, 0.35, 180], whoosh: [0.2, 0.5, 300] };
 
 export function effect(name, s = 0.5, type, quiet = false) {
   s = clamp(s, 0, 1);
@@ -191,80 +201,104 @@ export function effect(name, s = 0.5, type, quiet = false) {
   if (type === 'gamepad') { const [a, b, ms] = PADFX[name]; return rumbleHook?.(a * (0.4 + 0.6 * s) * gain(), ms, 0, b * (0.4 + 0.6 * s) * gain()); }
   if (!navigator.vibrate) return;
   const now = performance.now(), level = FX[name](1)[0] * (0.5 + s);
-  if (now < busyUntil && level < busyLevel) return; // a tick never cuts a thud short
+  if (now < busyUntil && level < busyLevel) return;                      // a tick never cuts a thud short
+  if (name === 'drip' && stream && now - leadT < 60) return;            // nor does a droplet interrupt a drag you are feeling
   const p = FX[name](s);
-  busyUntil = now + total(p); busyLevel = level; grains = null;
+  busyUntil = now + total(p); busyLevel = level; stream = null;
   navigator.vibrate(p);
 }
 
-// Surfaces for drags: grain spacing in px, grain width in ms, roughness (0 regular … 1 random, like fibre or sand)
+// Surfaces for drags. A texture is a fast stream of short pulses (about a hundred and forty a second): fast enough to
+// blend into continuous friction, while the share of time the motor is on (duty) is its strength. Speed and pressure
+// drive the duty live; rough surfaces add random fibre catches; water sloshes; rubber and frost chatter (stick-slip).
+//   period ms per pulse · duty [at the lightest touch, at full speed and pressure] · vRef px/s for full speed
 export const SURFACES = {
-  silk:   { name: 'silk', space: 10, width: 3.4, rough: 0.5 },    // smoke and ink
-  air:    { name: 'air', space: 16, width: 2.8, rough: 0.6 },     // bubbles
-  water:  { name: 'water', space: 12, width: 4, rough: 0.7 },
-  sand:   { name: 'sand', space: 5, width: 3.6, rough: 1 },       // the particle field
-  glass:  { name: 'glass', space: 18, width: 4.5, rough: 0.08 },  // smooth and even, a faint squeak
-  paper:  { name: 'paper', space: 7, width: 4.5, rough: 0.85 },   // under a pen nib
-  rubber: { name: 'rubber', space: 5, width: 6, rough: 0.5 },     // an eraser dragging
+  paper:  { name: 'paper',  period: 7,  duty: [0.24, 0.8],  vRef: 420,  rough: 0.45, fiber: 3.5 }, // fibres catching under the nib
+  sand:   { name: 'sand',   period: 6,  duty: [0.2, 0.7],   vRef: 900,  rough: 0.8,  fiber: 2.2 }, // grains rolling under a finger
+  rubber: { name: 'rubber', period: 9,  duty: [0.35, 0.9],  vRef: 380,  rough: 0.3,  chatter: 13 }, // an eraser dragging
+  water:  { name: 'water',  period: 13, duty: [0.18, 0.62], vRef: 1100, rough: 0.25, slosh: 6 },  // resistance that swells and eases
+  silk:   { name: 'silk',   period: 12, duty: [0.15, 0.42], vRef: 1400, rough: 0.1 },             // smoke and ink: smooth
+  air:    { name: 'air',    period: 16, duty: [0.12, 0.28], vRef: 1800, rough: 0.2 },             // among bubbles: barely there
+  glass:  { name: 'glass',  period: 10, duty: [0.12, 0.38], vRef: 1600, rough: 0.05 },            // slippery and even
+  squeak: { name: 'squeak', period: 7,  duty: [0.3, 0.85],  vRef: 700,  rough: 0.15, chatter: 22 }, // wiping frost off glass
 };
 const strokes = new Map();
-let lead = null, leadT = 0;
-const AHEAD = 70; // ms of grain scheduled ahead: every input event reschedules, so stopping is felt within a frame
-const spacing = sf => sf.space * (1 + sf.rough * (Math.random() - 0.5));
-const inGrain = now => grains?.some(([a, b]) => now > a - 1 && now < b + 1);
+let lead = null, leadT = 0, stream = null; // stream: the texture now playing { segs: [[on, off] absolute ms], end, sf, level, t }
+const HORIZON = 110;
+function phaseAt(now) { // where the playing stream is: [in a pulse?, until when]
+  for (const [a, b] of stream?.segs || []) { if (now < a) return [false, a]; if (now < b) return [true, b]; }
+  return null;
+}
 
-// Texture for a drag. Grains sit at fixed distances along the path, like ridges on a real surface, so their rate
-// follows speed by itself. The schedule keeps its phase across events (a pause to the next ridge, then the ridges
-// after it), never cuts a grain in half, and goes silent the moment the movement stops.
 export function feel(key, dist, dt, pressure = 0.5, sf = SURFACES.glass, type = 'touch') {
   if (dt <= 0 || !sf) return;
   const now = performance.now();
   let st = strokes.get(key);
-  if (!st) strokes.set(key, (st = { acc: 0, next: spacing(sf), v: 0 }));
+  if (!st) strokes.set(key, (st = { v: 0, p: pressure }));
   st.v += ((dist / dt) * 1000 - st.v) * (1 - Math.exp(-dt / 28)); // speed, smoothed over ~30 ms
-  st.acc += dist;
-  while (st.acc >= st.next) { st.acc -= st.next; st.next = spacing(sf); }
-  // one motor: the fastest moving finger plays it
-  if (lead !== key && now - leadT < 80 && st.v < (strokes.get(lead)?.v ?? 0)) return;
+  st.p += (pressure - st.p) * (1 - Math.exp(-dt / 40));            // pressure, smoothed a little more
+  if (lead !== key && now - leadT < 80 && st.v < (strokes.get(lead)?.v ?? 0)) return; // one motor: the fastest finger plays it
   lead = key; leadT = now;
-  scrubAt(sf.name, (st.v / 1400) * (0.5 + clamp(pressure, 0, 1))); // the sound of the surface, louder as you move faster
+  const speed = clamp((st.v - 15) / (sf.vRef - 15), 0, 1.5);
+  scrubAt(sf.name, speed * (0.5 + st.p)); // the sound of the surface, louder as you move faster
   if (!prefs.haptics || type === 'mouse') return;
-  const press = 0.65 + clamp(pressure, 0, 1) * 0.7, fast = 1 + Math.min(st.v / 2000, 0.7);
-  if (type === 'gamepad') { // controllers set strength directly: the light motor hums with speed, roughness adds the heavy one
-    const k = clamp(st.v / 1600, 0, 1) * press * 0.6 * gain();
-    return st.v > 18 && rumbleHook?.(sf.rough * k * 0.6, 70, 0, k);
+  const level = Math.pow(Math.min(speed, 1), 0.7) * (0.35 + 0.65 * clamp(st.p, 0, 1));
+  if (type === 'gamepad') { // controllers set strength directly: the light motor carries the texture, roughness adds the heavy one
+    const k = level * 0.75 * gain();
+    return level > 0.03 && rumbleHook?.(sf.rough * k * 0.7, 80, 0, k);
   }
   if (!navigator.vibrate || now < busyUntil) return;
-  if (st.v < 18) { if (grains && !inGrain(now)) { navigator.vibrate(0); grains = null; } return; } // still: silence, now
-  if (inGrain(now)) return; // the next event reschedules
-  const width = clamp(sf.width * press * fast * gain(), 2, 18), msPerPx = 1000 / st.v, pat = [0], win = [];
-  let at = (st.next - st.acc) * msPerPx, gap = at;
-  for (let k = 0; k < 24 && at < AHEAD; k++) {
-    pat.push(Math.max(2, Math.round(gap)), Math.round(width));
-    win.push([now + at, now + at + width]);
-    const interval = Math.max(width + 2.5, spacing(sf) * msPerPx); // a gap the motor can still feel
-    gap = interval - width;
-    at += interval;
+  if (level < 0.03) { if (stream) { navigator.vibrate(0); stream = null; } return; } // still: silence, at once
+  // keep the playing stream while it still fits; retune when it runs low, the feel moved, or the surface changed
+  if (stream && stream.sf === sf && stream.end - now > 40 && Math.abs(stream.level - level) < 0.07 && now - stream.t < 45) return;
+  weave(now, sf, level, st);
+}
+
+// Build the next ~110 ms of texture, picking up exactly where the playing stream is (finishing a pulse in progress,
+// keeping its gap), so retuning is seamless. Rounding error is carried from pulse to pulse, so the average duty —
+// the strength you feel — stays exact even in whole milliseconds.
+function weave(now, sf, level, st) {
+  const ph = phaseAt(now), pat = [], segs = [], g = gain();
+  const duty = clamp(sf.duty[0] + (sf.duty[1] - sf.duty[0]) * level, 0.06, 0.95);
+  let t = now, carry = 0, pending, first = true; // pending: silence owed before the next pulse (null: the new texture's own gap)
+  if (ph?.[0]) { const r = Math.max(1, Math.round(ph[1] - now)); pat.push(r); segs.push([now, now + r]); t = now + r; pending = null; }
+  else if (ph) { pat.push(0); pending = ph[1] - now; }
+  else pending = 0; // nothing playing: start with a pulse
+  while (t + (pending ?? 0) < now + HORIZON && pat.length < 94) {
+    const per = sf.period * (1 + sf.rough * (Math.random() - 0.5) * 0.6), secs = (t + (pending ?? 0)) / 1000;
+    let m = 1;
+    if (sf.slosh) m = 0.55 + 0.45 * Math.sin(secs * sf.slosh * Math.PI * 2);
+    if (sf.chatter) m = (secs * sf.chatter * (0.6 + 0.8 * level)) % 1 < 0.55 ? 1 : 0.12;
+    let on = per * duty * m * (1 + sf.rough * (Math.random() - 0.5) * 1.2) * g;
+    if (sf.fiber && Math.random() < (st.v * per) / 1000 / sf.fiber) on += 1.5 + 2.5 * st.p; // a fibre or grain catching
+    on = clamp(on, 0, per - 1.5);
+    const off = per - on, exact = on + carry, oi = Math.round(exact);
+    carry = exact - oi;
+    if (pending === null) pending = off;
+    else if (first && ph && !ph[0]) pending = Math.min(pending, off); // a denser new texture starts sooner
+    first = false;
+    if (oi < 1) { pending += per; continue; } // too faint for a pulse this cycle: the silence just lasts longer
+    if (pat.length) { const gi = Math.max(1, Math.round(pending)); pat.push(gi); t += gi; }
+    pat.push(oi); segs.push([t, t + oi]); t += oi;
+    pending = off;
   }
-  if (!win.length) { // the next ridge is further than the look-ahead: stop anything stale, the next event schedules it
-    if (grains?.some(([a]) => a > now)) navigator.vibrate(0);
-    grains = null;
-    return;
-  }
-  grains = win;
+  stream = { segs, end: t, sf, level, t: now };
   navigator.vibrate(pat);
 }
 export const endFeel = key => strokes.delete(key);
 
-// The whole palette, for the Settings test button: effects one by one, then a drag that speeds up
+// The whole palette, for the Settings test button: effects one by one, then paper under a pen that speeds up
 export function showcase() {
   if (!navigator.vibrate) return false;
   const p = [];
-  for (const [n, s] of [['tick', 0.5], ['click', 0.5], ['pop', 0.6], ['plip', 0.6], ['knock', 0.7], ['thud', 0.8], ['splash', 0.8]]) p.push(...FX[n](s), 260);
-  for (let g = 70; g > 7; g *= 0.9) p.push(w(3), Math.round(g)); // ridges passing faster and faster
-  p.push(w(3));
-  busyUntil = performance.now() + total(p); busyLevel = 99;
-  return navigator.vibrate(p);
+  for (const [n, s] of [['tick', 0.5], ['click', 0.5], ['drip', 0.6], ['plip', 0.6], ['pop', 0.6], ['knock', 0.7], ['thud', 0.8], ['splash', 0.8]]) p.push(...FX[n](s), 260);
+  const paper = SURFACES.paper;
+  for (let k = 0, t = 0; k < 120 && t < 1200; k++) { // a stroke from slow to fast: the duty rises, fibres catch
+    const lv = Math.min(1, t / 1000), per = paper.period, on = Math.max(1, Math.round(per * (paper.duty[0] + (paper.duty[1] - paper.duty[0]) * lv) * (1 + (Math.random() - 0.5) * 0.5) * gain()));
+    p.push(on, Math.max(1, per - on)); t += per;
+  }
+  busyUntil = performance.now() + total(p); busyLevel = 99; stream = null;
+  return navigator.vibrate(p.slice(0, 98));
 }
 
 export const firstContact = contacts => {
