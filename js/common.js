@@ -173,18 +173,18 @@ const FX = {
   press:   s => [w(9 + 11 * s)],                                  // a finger or nib landing on a scene
   release: s => [w(3 + 3 * s)],                                   // lifting off: lighter than the press
   detent:  s => [w(11 + 7 * s)],                                  // a section settling into view
-  drip:    s => [w(2 + 3 * s)],                                   // one droplet landing: rain, spray falling back
+  drip:    s => [w(6 + 5 * s), 16, w(2 + s)],                     // one droplet landing: a crisp tap and its tiny ring
   pop:     s => [w(2 + 3 * s), 6, w(4 + 6 * s)],                  // a soap film snapping: two tiny snaps, the second sharper
   // a drop: the touch, then the little bloop of its air bubble ringing out and fading
-  plip:    s => [w(4 + 5 * s), 14, w(2), 5, w(3 + s), 4, w(4 + 2 * s), 4, w(3 + s), 6, w(2), 9, w(1.5)],
+  plip:    s => [w(12 + 10 * s), 18, w(6 + 3 * s), 6, w(5 + 2 * s), 7, w(4 + s), 8, w(3), 10, w(2.5), 13, w(2)],
   grab:    s => [w(9 + 7 * s), 14, w(4)],                         // catching hold of something
   knock:   s => [w(6 + 14 * s), 8, w(2 + s)],                     // ceramic: hard and short, with a faint ring
   thud:    s => [w(22 + 18 * s), 10, w(10 + 6 * s), 18, w(4)],    // a heavy impact and its aftershock
   // the hit, a chaotic burst that dies down, then droplets landing one by one
   splash:  s => {
-    const p = [w(14 + 20 * s)];
-    for (let k = 0; k < 6 + 6 * s; k++) p.push(Math.round(rnd(3, 7) + k * 1.5), w(rnd(2, 7) * (1 - k / 14) * (0.6 + s)));
-    for (let k = 0; k < 2 + 4 * s; k++) p.push(Math.round(rnd(25, 70)), w(rnd(1.5, 3)));
+    const p = [w(22 + 24 * s)];
+    for (let k = 0; k < 7 + 7 * s; k++) p.push(Math.round(rnd(3, 7) + k * 1.5), w(rnd(3, 8) * (1 - k / 16) * (0.6 + s)));
+    for (let k = 0; k < 3 + 5 * s; k++) p.push(Math.round(rnd(30, 80)), w(rnd(4, 7))); // droplets raining back, each one felt
     return p;
   },
   swell:   s => { const p = []; for (let k = 0; k < 16; k++) { const e = Math.sin((k / 15) * Math.PI); p.push(w(1 + e * (3 + 4 * s)), Math.round(9 - e * 4)); } return p; }, // a soft rise and fall: a film being blown
@@ -210,13 +210,13 @@ export function effect(name, s = 0.5, type, quiet = false) {
 
 // Surfaces for drags. A texture is a fast stream of short pulses (about a hundred and forty a second): fast enough to
 // blend into continuous friction, while the share of time the motor is on (duty) is its strength. Speed and pressure
-// drive the duty live; rough surfaces add random fibre catches; water sloshes; rubber and frost chatter (stick-slip).
+// drive the duty live; rough surfaces add random fibre catches; water surges with your wake; rubber and frost chatter (stick-slip).
 //   period ms per pulse · duty [at the lightest touch, at full speed and pressure] · vRef px/s for full speed
 export const SURFACES = {
   paper:  { name: 'paper',  period: 7,  duty: [0.24, 0.8],  vRef: 420,  rough: 0.45, fiber: 3.5 }, // fibres catching under the nib
   sand:   { name: 'sand',   period: 6,  duty: [0.2, 0.7],   vRef: 900,  rough: 0.8,  fiber: 2.2 }, // grains rolling under a finger
   rubber: { name: 'rubber', period: 9,  duty: [0.35, 0.9],  vRef: 380,  rough: 0.3,  chatter: 13 }, // an eraser dragging
-  water:  { name: 'water',  period: 13, duty: [0.18, 0.62], vRef: 1100, rough: 0.25, slosh: 6 },  // resistance that swells and eases
+  water:  { name: 'water',  period: 11, duty: [0.3, 0.92],  vRef: 650,  rough: 0.35, crest: 70, fiber: 25 }, // drag that grows with speed, surging as your wake's crests pass, bubbles catching
   silk:   { name: 'silk',   period: 12, duty: [0.15, 0.42], vRef: 1400, rough: 0.1 },             // smoke and ink: smooth
   air:    { name: 'air',    period: 16, duty: [0.12, 0.28], vRef: 1800, rough: 0.2 },             // among bubbles: barely there
   glass:  { name: 'glass',  period: 10, duty: [0.12, 0.38], vRef: 1600, rough: 0.05 },            // slippery and even
@@ -267,7 +267,7 @@ function weave(now, sf, level, st) {
   while (t + (pending ?? 0) < now + HORIZON && pat.length < 94) {
     const per = sf.period * (1 + sf.rough * (Math.random() - 0.5) * 0.6), secs = (t + (pending ?? 0)) / 1000;
     let m = 1;
-    if (sf.slosh) m = 0.55 + 0.45 * Math.sin(secs * sf.slosh * Math.PI * 2);
+    if (sf.crest) m = 0.3 + 0.7 * (0.5 + 0.5 * Math.sin(secs * clamp(st.v / sf.crest, 2.5, 9) * Math.PI * 2)); // a crest every ~70 px you travel
     if (sf.chatter) m = (secs * sf.chatter * (0.6 + 0.8 * level)) % 1 < 0.55 ? 1 : 0.12;
     let on = per * duty * m * (1 + sf.rough * (Math.random() - 0.5) * 1.2) * g;
     if (sf.fiber && Math.random() < (st.v * per) / 1000 / sf.fiber) on += 1.5 + 2.5 * st.p; // a fibre or grain catching

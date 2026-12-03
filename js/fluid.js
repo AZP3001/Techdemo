@@ -56,7 +56,7 @@ const FRAG = {
       vec3 col;
       if (uSmoke < 0.5) {
         vec3 paper = mix(vec3(0.952, 0.954, 0.948), vec3(0.982, 0.982, 0.976), vUv.y);
-        col = paper*exp(-d.rgb*1.4);
+        col = paper*exp(-d.rgb*3.6); // dense enough to read on white
         col *= mix(1.0, 0.84 + 0.3*light, clamp(d.a*1.4, 0.0, 1.0));
       } else {
         vec3 room = mix(vec3(0.018, 0.021, 0.028), vec3(0.055, 0.063, 0.078), vUv.y);

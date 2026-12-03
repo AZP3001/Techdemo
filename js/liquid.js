@@ -70,6 +70,10 @@ void main(){
   vec3 l = normalize(vec3(-0.35, 0.5, 0.79));
   float sd = max(dot(r, l), 0.0);
   col += pow(sd, 900.0)*1.6 + pow(sd, 90.0)*0.12;
+  // a studio softbox mirrored in the slopes of every ripple: the bright streaks real water shows indoors
+  vec2 rb = r.xy - vec2(-0.22, 0.3);
+  float box = (1.0 - smoothstep(0.1, 0.16, abs(rb.x)))*(1.0 - smoothstep(0.05, 0.1, abs(rb.y)));
+  col += box*0.38;
   gl_FragColor = vec4(col, 1.0);
 }`;
 
