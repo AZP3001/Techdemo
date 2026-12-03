@@ -24,7 +24,7 @@ function room() { // a stereo impulse response: a few early reflections, then a 
 }
 async function load() {
   const opus = new Audio().canPlayType('audio/ogg; codecs=opus');
-  for (const f of opus ? ['sfx/sprite.ogg', 'sfx/sprite.wav'] : ['sfx/sprite.wav']) {
+  for (const f of opus ? ['sfx/sprite.ogg?v=3', 'sfx/sprite.wav?v=3'] : ['sfx/sprite.wav?v=3']) {
     try { buf = await ctx.decodeAudioData(await (await fetch(f)).arrayBuffer()); break; } catch {}
   }
 }
