@@ -1,10 +1,10 @@
-// Sound: real recordings (CC0, see sfx/CREDITS.txt) of water drops, splashes, bubbles, glass and clicks, packed into
-// one sprite. Nothing plays the same twice: every hit picks a different take, is pitch-shifted a little at random
+// Sound: real recordings (CC0, see sfx/CREDITS.txt) of pebbles plopping into a pond, drips, splashes in a lake,
+// stirred water, glass and clicks, packed into one sprite. Nothing plays the same twice: every hit picks a different take, is pitch-shifted a little at random
 // (harder = bigger = lower for water), darkened when soft (soft impacts lose their highs in real life), placed at the
 // stereo position of your finger, and sent into a small generated room. Off until the visitor turns it on.
 let ctx = null, out, send, noise, buf = null, enabled = false, pan = 0, voices = 0;
-let scrubF, scrubG, scrubP, waterG, waterF, waterSrc, scrubKind = null, lastBubble = 0;
-const SPRITE = {"drop":[[0.0,0.45],[0.47,0.45],[1.41,0.45],[1.88,0.45],[3.29,0.45],[3.76,0.45],[4.23,0.45]],"bubble":[[4.7,0.26919],[4.98919,0.39753],[5.40672,0.36772],[5.79444,0.45]],"splashS":[[6.26444,0.34863],[6.63306,0.18363],[6.83669,0.19566],[7.05234,0.42259],[7.49494,0.31806]],"splashL":[[7.833,0.53869],[8.39169,0.83137],[9.24306,1.08347],[10.34653,0.47616],[10.84269,0.61447]],"clink":[[11.47716,0.12081],[11.61797,0.09519],[11.73316,0.06531],[11.81847,0.0645]],"hit":[[11.90297,0.06237],[11.98534,0.1125],[12.11784,0.20913],[12.34697,0.19584],[12.56281,0.15447]],"click":[[12.73728,0.01159],[12.76887,0.00709],[12.79597,0.01097],[12.82694,0.00709]],"tick":[[12.85403,0.01325],[12.88728,0.02031],[12.92759,0.02972]],"pop":[[12.97731,0.10825]],"water":[[13.10556,3.1405]]};
+let scrubF, scrubG, scrubP, scrubKind = null, nextGrain = 0;
+const SPRITE = {"drip":[[0.0,0.27937],[0.63937,0.07982],[0.73918,0.13469]],"plip":[[0.89388,0.07982],[0.9937,0.12971],[1.1434,0.06984],[1.23324,0.11474],[1.36798,0.12971]],"splashS":[[1.51769,0.37914],[1.91683,0.58367],[2.5205,0.35918],[2.89968,0.42404],[3.34372,0.52381]],"splashL":[[3.88753,1.6],[5.50753,1.6],[7.12753,1.59637],[8.7439,0.67347],[9.43737,0.90295]],"stir":[[10.36032,1.7],[12.08032,1.7],[13.80032,1.0],[14.82032,0.30501],[15.14533,0.5]],"click":[[16.38533,0.01161],[16.41694,0.0071],[16.44404,0.01098],[16.47501,0.00707]],"tick":[[16.50209,0.01327],[16.53535,0.02032],[16.57567,0.02973]],"clink":[[16.6254,0.12082],[16.76621,0.09519],[16.88141,0.06533],[16.96673,0.06451]],"hit":[[17.05125,0.06236],[17.13361,0.11252],[17.26612,0.20916],[17.49528,0.19583],[17.71111,0.15449]],"pop":[[17.8856,0.10825]]};
 const rnd = (a, b) => a + Math.random() * (b - a);
 const semis = n => 2 ** (n / 12);
 
@@ -27,14 +27,6 @@ async function load() {
   for (const f of opus ? ['sfx/sprite.ogg', 'sfx/sprite.wav'] : ['sfx/sprite.wav']) {
     try { buf = await ctx.decodeAudioData(await (await fetch(f)).arrayBuffer()); break; } catch {}
   }
-  if (!buf) return;
-  // the water bed: a recorded stream, looping silently until a drag through water opens it
-  const [o, d] = SPRITE.water[0];
-  waterSrc = ctx.createBufferSource(); waterSrc.buffer = buf; waterSrc.loop = true; waterSrc.loopStart = o; waterSrc.loopEnd = o + d;
-  waterF = ctx.createBiquadFilter(); waterF.type = 'lowpass'; waterF.frequency.value = 1500;
-  waterG = ctx.createGain(); waterG.gain.value = 0;
-  waterSrc.connect(waterF).connect(waterG).connect(scrubP);
-  waterSrc.start(0, o);
 }
 function boot() {
   if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return ctx; }
@@ -65,7 +57,7 @@ function boot() {
 export function setSound(on, inGesture = true) {
   enabled = on;
   if (on && inGesture) boot();
-  else if (!on && ctx) { scrubG.gain.setTargetAtTime(0, ctx.currentTime, 0.02); waterG?.gain.setTargetAtTime(0, ctx.currentTime, 0.02); }
+  else if (!on && ctx) scrubG.gain.setTargetAtTime(0, ctx.currentTime, 0.02);
 }
 for (const t of ['pointerdown', 'keydown', 'touchend']) addEventListener(t, () => enabled && boot(), { capture: true, passive: true });
 const aim = e => (pan = Math.max(-1, Math.min(1, (e.clientX / innerWidth) * 2 - 1)) * 0.55); // sounds come from where you touch
@@ -75,17 +67,20 @@ const live = () => enabled && ctx && ctx.state === 'running';
 
 // one take of a recorded sound. rate: pitch (1 = as recorded), spread: random ± semitones, lp: brightness in Hz
 const lastTake = {};
-function play(kind, { gain = 0.5, rate = 1, spread = 1.5, lp = 18000, delay = 0, wet = 1 } = {}) {
+function play(kind, { gain = 0.5, rate = 1, spread = 1.5, lp = 18000, delay = 0, wet = 1, grain = 0 } = {}) {
   const takes = SPRITE[kind];
   if (!buf || !takes || voices > 48) return;
   let i = Math.floor(Math.random() * takes.length);
   if (takes.length > 1 && i === lastTake[kind]) i = (i + 1) % takes.length; // never the same take twice in a row
   lastTake[kind] = i;
-  const [o, d] = takes[i], at = ctx.currentTime + delay, r = rate * semis(rnd(-spread, spread));
+  let [o, d] = takes[i];
+  const at = ctx.currentTime + delay, r = rate * semis(rnd(-spread, spread));
+  if (grain && d > grain) { o += Math.random() * (d - grain); d = grain; } // a random stretch of a longer take
   const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain(), p = ctx.createStereoPanner(), sg = ctx.createGain();
   s.buffer = buf; s.playbackRate.value = r;
   f.type = 'lowpass'; f.frequency.value = Math.min(lp, 18000); f.Q.value = 0.5;
-  g.gain.value = gain;
+  if (grain) { const len = d / r; g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(gain, at + len * 0.3); g.gain.setValueAtTime(gain, at + len * 0.6); g.gain.linearRampToValueAtTime(0, at + len); }
+  else g.gain.value = gain;
   p.pan.value = Math.max(-1, Math.min(1, pan + rnd(-0.1, 0.1)));
   sg.gain.value = wet;
   s.connect(f).connect(g).connect(p); p.connect(out); p.connect(sg).connect(send);
@@ -110,20 +105,16 @@ const SFX = {
   press:   s => play('click', { gain: 0.25 + 0.3 * s, rate: 0.55, spread: 1, lp: 1800 + 2500 * s, wet: 0.4 }),  // a fingertip landing: a soft, low tock
   release: s => play('click', { gain: 0.08 + 0.12 * s, rate: 1.4, spread: 1, lp: bright(s), wet: 0.3 }),
   detent:  s => play('tick', { gain: 0.2 + 0.2 * s, rate: 0.75, spread: 1, lp: bright(s), wet: 0.5 }),
-  drip:    s => play('drop', { gain: 0.12 + 0.3 * s, rate: 1.35 - 0.25 * s, spread: 2.5, lp: bright(0.3 + s) }),   // small drops ring higher
-  plip:    s => {                                                                                                  // a drop, sometimes trailed by a bubble
-    play('drop', { gain: 0.45 + 0.4 * s, rate: 1.1 - 0.3 * s, spread: 2, lp: bright(0.4 + s) });
-    if (Math.random() < 0.4) play('bubble', { gain: 0.08 + 0.1 * s, rate: rnd(1.3, 1.9), spread: 0, delay: rnd(0.04, 0.12) });
-  },
+  drip:    s => play(Math.random() < 0.5 ? 'drip' : 'plip', { gain: 0.15 + 0.3 * s, rate: 1.3 - 0.2 * s, spread: 3, lp: bright(0.3 + s) }), // small drops ring higher
+  plip:    s => play('plip', { gain: 0.45 + 0.45 * s, rate: 1.08 - 0.25 * s, spread: 2, lp: bright(0.4 + s) }),          // a pebble's plop: harder = bigger = deeper
   pop:     s => play('pop', { gain: 0.4 + 0.4 * s, rate: 1.1 - 0.2 * s, spread: 3, lp: bright(0.5 + s) }),
   swell:   s => hiss(0.4, 0.05 + 0.04 * s, 450, 1300, 0.8),
   whoosh:  s => { hiss(0.3, 0.08 + 0.07 * s, 300, 2400, 1.1); hiss(0.3, 0.06 + 0.05 * s, 2400, 400, 1.1, 0.2); },
   grab:    s => play('hit', { gain: 0.2 + 0.2 * s, rate: 1.5, spread: 1.5, lp: 2500, wet: 0.4 }),               // a wet grip on a ball
   knock:   s => play('clink', { gain: 0.15 + 0.5 * s, rate: 0.8, spread: 1.5, lp: bright(0.2 + s) }),             // glazed balls and tiles
   thud:    s => {                                                                                                  // a ball plunging in hard
-    play('splashL', { gain: 0.6 + 0.4 * s, rate: 0.72, spread: 1, lp: bright(0.5 + s) });
-    play('hit', { gain: 0.3 * s, rate: 0.6, spread: 1, lp: 900, wet: 0.3 });
-    for (let k = 0; k < 2 + 3 * s; k++) play('drop', { gain: rnd(0.05, 0.12), rate: rnd(1.3, 1.8), delay: rnd(0.25, 0.8) });
+    play('splashL', { gain: 0.7 + 0.3 * s, rate: 0.85, spread: 1.5, lp: bright(0.5 + s) });
+    for (let k = 0; k < 2 + 3 * s; k++) play('drip', { gain: rnd(0.05, 0.12), rate: rnd(1.1, 1.6), delay: rnd(0.3, 0.9) });
   },
   splash:  s => {                                                                                                  // bigger splashes are deeper and longer
     play(s < 0.55 ? 'splashS' : 'splashL', { gain: 0.35 + 0.5 * s, rate: 1.2 - 0.4 * s, spread: 1.5, lp: bright(0.3 + s) });
@@ -141,14 +132,11 @@ export function scrubAt(kind, level) {
   if (!live()) return;
   const t = ctx.currentTime, l = Math.min(1, level);
   scrubP.pan.setTargetAtTime(pan, t, 0.05);
-  if (kind === 'water') { // the recorded stream, opening up and brightening with speed, with bubbles churned loose
-    if (!waterG) return;
-    waterSrc.playbackRate.setTargetAtTime(0.8 + 0.45 * l, t, 0.05);
-    waterF.frequency.setTargetAtTime(900 + 7000 * l * l, t, 0.04);
-    waterG.gain.cancelScheduledValues(t);
-    waterG.gain.setTargetAtTime(0.15 + 0.9 * l, t, 0.03);
-    waterG.gain.setTargetAtTime(0, t + 0.08, 0.06);
-    if (t - lastBubble > 0.05 && Math.random() < 0.08 + 0.35 * l) { lastBubble = t; play('bubble', { gain: 0.04 + 0.12 * l * Math.random(), rate: rnd(1.4, 2.4), spread: 0, wet: 0.6 }); }
+  if (kind === 'water') { // a hand through water: overlapping grains of real stirred water, denser, louder, brighter the faster you go
+    if (l < 0.04 || t < nextGrain) return;
+    const len = rnd(0.28, 0.5);
+    play('stir', { grain: len, gain: 0.12 + 0.6 * l, rate: 0.92 + 0.18 * l, spread: 1, lp: 1400 + 12000 * l * l, wet: 0.7 });
+    nextGrain = t + len * rnd(0.35, 0.55) / (0.6 + 0.8 * l);
     return;
   }
   const p = SCRUB[kind];
