@@ -1,10 +1,9 @@
 // Shared helpers for the stages: renderer setup, sizing, studio lighting, unified pointer + touch tracking.
 import * as THREE from 'three';
-import { setSound, sfx, scrubAt } from './sound.js';
 
 const mq = matchMedia('(prefers-reduced-motion: reduce)');
 // Visitor settings, remembered between visits. motion: system | reduce | full; quality: auto | high | battery
-export const prefs = { haptics: true, sound: false, quality: 'auto', motion: 'system' };
+export const prefs = { haptics: true, quality: 'auto', motion: 'system' };
 try { Object.assign(prefs, JSON.parse(localStorage.getItem('techdemo-prefs') || '{}')); } catch {} // storage can be blocked
 export let reduced;
 const applyMotion = () => {
@@ -13,10 +12,8 @@ const applyMotion = () => {
 };
 applyMotion();
 mq.addEventListener('change', applyMotion);
-setSound(prefs.sound, false); // audio itself only starts inside the visitor's next gesture
 export function setPref(key, value) {
   prefs[key] = value;
-  if (key === 'sound') setSound(value);
   try { localStorage.setItem('techdemo-prefs', JSON.stringify(prefs)); } catch {}
   applyMotion();
 }
@@ -196,7 +193,6 @@ const PADFX = { tick: [0, 0.22, 18], click: [0, 0.45, 28], press: [0.15, 0.5, 40
 
 export function effect(name, s = 0.5, type, quiet = false) {
   s = clamp(s, 0, 1);
-  if (!quiet) sfx(name, s); // every effect has a voice, mouse clicks included
   if (!prefs.haptics || type === 'mouse') return;
   if (type === 'gamepad') { const [a, b, ms] = PADFX[name]; return rumbleHook?.(a * (0.4 + 0.6 * s) * gain(), ms, 0, b * (0.4 + 0.6 * s) * gain()); }
   if (!navigator.vibrate) return;
@@ -240,7 +236,6 @@ export function feel(key, dist, dt, pressure = 0.5, sf = SURFACES.glass, type = 
   if (lead !== key && now - leadT < 80 && st.v < (strokes.get(lead)?.v ?? 0)) return; // one motor: the fastest finger plays it
   lead = key; leadT = now;
   const speed = clamp((st.v - 15) / (sf.vRef - 15), 0, 1.5);
-  scrubAt(sf.name, speed * (0.5 + st.p)); // the sound of the surface, louder as you move faster
   if (!prefs.haptics || type === 'mouse') return;
   const level = Math.pow(Math.min(speed, 1), 0.7) * (0.35 + 0.65 * clamp(st.p, 0, 1));
   if (type === 'gamepad') { // controllers set strength directly: the light motor carries the texture, roughness adds the heavy one

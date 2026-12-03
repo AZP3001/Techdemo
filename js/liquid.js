@@ -1,185 +1,207 @@
-// 02 Liquid — a wave equation solved on the GPU; the surface refracts (with dispersion) and focuses light.
+// 02 Liquid — a real liquid made of thousands of particles (MLS-MPM, solved in a worker: js/mpm-worker.js).
+// Tilt or shake your phone and it sloshes, because gravity is your phone's gravity; push it around with a finger,
+// pen or mouse. Each frame the particles are splatted into a smooth density field, and that field is shaded as clear
+// water: it refracts the floor (with dispersion), deepens in colour where it is thick, mirrors a studio softbox,
+// draws a meniscus at its edge, throws caustics, and turns white where it moves fast and thin.
 import * as THREE from 'three';
-import { makeRenderer, fit, trackPointers, reduced, clamp, effect, SURFACES, CAUSTIC } from './common.js';
+import { makeRenderer, fit, trackPointers, reduced, clamp, damp, effect, SURFACES, CAUSTIC } from './common.js';
+import { pad, rumble } from './pad.js';
 
-const MAX_DROPS = 24;
 const VERT = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
+const BLOB = 2.2;                         // splat radius, in grid cells
+const NORM = 1 / (4 * BLOB * BLOB * 0.476); // makes the field ≈ 1 inside water at rest density (4 particles a cell)
 
-const SIM = /* glsl */ `
-uniform sampler2D uPrev; uniform vec2 uTexel; uniform float uAspect; uniform int uCount;
-uniform vec4 uDrops[${MAX_DROPS}]; // xy uv, z radius (in uv.y units), w strength
-varying vec2 vUv;
+// one soft blob per particle: density, and momentum (for foam)
+const SPLAT_V = /* glsl */ `
+attribute vec4 state; uniform vec2 uGrid; uniform float uSize; varying vec2 vVel;
+void main(){ vVel = state.zw; gl_Position = vec4(state.xy/uGrid*2.0 - 1.0, 0.0, 1.0); gl_PointSize = uSize; }`;
+const SPLAT_F = /* glsl */ `
+varying vec2 vVel;
 void main(){
-  vec4 s = texture2D(uPrev, vUv);
-  float avg = 0.25*(texture2D(uPrev, vUv + vec2(uTexel.x, 0.0)).r + texture2D(uPrev, vUv - vec2(uTexel.x, 0.0)).r
-                  + texture2D(uPrev, vUv + vec2(0.0, uTexel.y)).r + texture2D(uPrev, vUv - vec2(0.0, uTexel.y)).r);
-  s.g += (avg - s.r)*2.0;   // velocity pulled toward neighbours
-  s.g *= 0.993;             // viscosity
-  s.r += s.g;
-  s.r *= 0.9995;
-  for (int i = 0; i < ${MAX_DROPS}; i++) {
-    if (i >= uCount) break;
-    vec4 d = uDrops[i];
-    float r = length((vUv - d.xy)*vec2(uAspect, 1.0))/d.z;
-    if (r < 1.0) s.r += d.w*(0.5 + 0.5*cos(r*3.14159265));
-  }
-  gl_FragColor = s;
-}`;
-
-// Slopes and curvature per simulation cell. Stored in their own texture so the view can interpolate them:
-// smooth shading at any zoom, no faceting between cells.
-const NORMALS = /* glsl */ `
-uniform sampler2D uH; uniform vec2 uTexel;
-varying vec2 vUv;
-float H(vec2 p){ return texture2D(uH, p).r; }
-void main(){
-  float h = H(vUv), hl = H(vUv - vec2(uTexel.x, 0.0)), hr = H(vUv + vec2(uTexel.x, 0.0));
-  float hd = H(vUv - vec2(0.0, uTexel.y)), hu = H(vUv + vec2(0.0, uTexel.y));
-  gl_FragColor = vec4(hr - hl, hu - hd, hl + hr + hd + hu - 4.0*h, h);
+  float r = length(gl_PointCoord - 0.5)*2.0;
+  if (r > 1.0) discard;
+  float w = exp(-3.5*r*r)*(1.0 - r)*${NORM.toFixed(5)};
+  gl_FragColor = vec4(w, vVel*w, 0.0);
 }`;
 
 const VIEW = /* glsl */ `
-uniform sampler2D uN, uFloor; uniform vec2 uRes; uniform float uTime, uAmbient, uAspect;
+uniform sampler2D uD, uFloor; uniform vec2 uTexel, uRes; uniform float uTime;
 varying vec2 vUv;
 ${CAUSTIC}
+float D(vec2 p){ return texture2D(uD, p).r; }
 void main(){
-  vec4 s = texture2D(uN, vUv);
-  vec2 g = s.xy;
-  float lap = s.z;
-  vec2 q = vUv*vec2(uAspect, 1.0)*7.0; // faint ambient swell so the surface is never dead flat
-  g += uAmbient*0.0035*vec2(sin(q.x*1.3 + uTime*0.9) + sin(q.y*0.7 + q.x*0.4 - uTime*0.6),
-                            cos(q.y*1.1 - uTime*0.8) + cos(q.x*0.6 - q.y*0.5 + uTime*0.5));
-  vec3 n = normalize(vec3(-g*17.0, 1.0));
-
-  // refraction, one sample per channel: shorter wavelengths bend further (dispersion)
-  vec2 o = n.xy*vec2(1.0/uAspect, 1.0)*0.06;
-  vec3 col = vec3(texture2D(uFloor, vUv + o*0.90).r, texture2D(uFloor, vUv + o).g, texture2D(uFloor, vUv + o*1.12).b);
-
-  // caustics: sunlight netted on the pool floor (bent along with it), and ripples focusing light as they pass
-  vec2 fp = (vUv + o)*uRes/230.0;
-  col *= 0.95 + 0.16*causticK(fp, uTime*0.4, 1.2, 3.0);
-  col *= 1.0 + clamp(-lap*80.0, -0.3, 0.75);
-  col *= vec3(0.935, 0.975, 1.0); // water swallows a little red
-  vec2 edge = min(vUv, 1.0 - vUv)*vec2(uAspect, 1.0);
-  col *= mix(0.9, 1.0, smoothstep(0.0, 0.32, min(edge.x, edge.y))); // deeper toward the walls
-
-  // reflection: Fresnel-weighted soft sky and a sharp sun glint
+  // a little blur (5 taps) on top of the blobs: a surface, not grains
+  vec2 e = uTexel;
+  float d = 0.4*D(vUv) + 0.15*(D(vUv + vec2(e.x, 0.0)) + D(vUv - vec2(e.x, 0.0)) + D(vUv + vec2(0.0, e.y)) + D(vUv - vec2(0.0, e.y)));
+  vec4 s = texture2D(uD, vUv);
+  // slope from the field at three scales (fine edge, body, swell), so single particles never show as bumps
+  vec2 g = vec2(0.0);
+  for (int i = 1; i <= 3; i++) {
+    vec2 k = e*float(i*i + 1);
+    g += vec2(D(vUv + vec2(k.x, 0.0)) - D(vUv - vec2(k.x, 0.0)), D(vUv + vec2(0.0, k.y)) - D(vUv - vec2(0.0, k.y)))/float(i*i + 1);
+  }
+  g *= 0.9*smoothstep(1.5, 0.45, d); // deep inside, the water is still: only its skin bends light
+  float mask = smoothstep(0.3, 0.42, d);
+  float thick = clamp(d, 0.0, 2.5);
+  // the surface bulges at its edges like a meniscus: slope from the field's gradient, steep where it is thin
+  vec3 n = normalize(vec3(-g*3.2, 1.0));
+  vec2 off = n.xy*(0.018 + 0.012*thick)*vec2(uRes.y/uRes.x, 1.0);
+  vec3 dry = texture2D(uFloor, vUv).rgb;
+  vec3 seen = vec3(texture2D(uFloor, vUv + off*0.92).r, texture2D(uFloor, vUv + off).g, texture2D(uFloor, vUv + off*1.1).b);
+  // light through water: a faint cyan that deepens with thickness (red is absorbed first)
+  vec3 col = seen*exp(-thick*vec3(0.34, 0.11, 0.07));
+  vec2 fp = (vUv + off)*uRes/170.0;
+  col *= 0.93 + 0.22*causticK(fp, uTime*0.5, 1.3, 3.0)*smoothstep(0.4, 1.0, thick);
+  col *= 1.0 + clamp(dot(n.xy, vec2(-0.5, 0.7))*1.6, -0.25, 0.4); // slopes facing the light are brighter
+  // reflections: fresnel-weighted sky, a softbox streak, a sharp glint
   vec3 r = reflect(vec3(0.0, 0.0, -1.0), n);
-  float fres = 0.02 + 0.98*pow(1.0 - n.z, 5.0);
-  col = mix(col, mix(vec3(0.62, 0.68, 0.76), vec3(0.98, 0.99, 1.0), smoothstep(-0.4, 0.6, r.y)), clamp(fres*1.6, 0.0, 1.0));
-  vec3 l = normalize(vec3(-0.35, 0.5, 0.79));
-  float sd = max(dot(r, l), 0.0);
-  col += pow(sd, 900.0)*1.6 + pow(sd, 90.0)*0.12;
-  // a studio softbox mirrored in the slopes of every ripple: the bright streaks real water shows indoors
-  vec2 rb = r.xy - vec2(-0.22, 0.3);
-  float box = (1.0 - smoothstep(0.1, 0.16, abs(rb.x)))*(1.0 - smoothstep(0.05, 0.1, abs(rb.y)));
-  col += box*0.38;
-  gl_FragColor = vec4(col, 1.0);
+  float fres = 0.03 + 0.97*pow(1.0 - n.z, 4.0);
+  col = mix(col, vec3(0.93, 0.95, 0.98), clamp(fres*1.3, 0.0, 0.85));
+  vec2 rb = r.xy - vec2(-0.3, 0.42);
+  col += (1.0 - smoothstep(0.12, 0.2, abs(rb.x)))*(1.0 - smoothstep(0.05, 0.11, abs(rb.y)))*0.5;
+  col += pow(max(dot(r, normalize(vec3(-0.4, 0.55, 0.73))), 0.0), 260.0)*1.2;
+  // meniscus: a thin dark line where the water meets the floor, the way a real edge catches the light
+  col *= 1.0 - 0.22*smoothstep(0.42, 0.33, d)*mask;
+  // white water: fast and thin (spray, breaking crests)
+  float speed = length(s.gb)/max(s.r, 0.05);
+  col = mix(col, vec3(0.97, 0.98, 1.0), smoothstep(1.4, 3.2, speed)*smoothstep(1.2, 0.35, d)*0.85);
+  // the water's shadow and focused light on the floor around it
+  vec3 outside = dry*(1.0 - 0.07*smoothstep(0.05, 0.3, D(vUv + vec2(-0.004, 0.006))));
+  gl_FragColor = vec4(mix(outside, col, mask), 1.0);
 }`;
 
 export function liquid(section) {
   const canvas = section.querySelector('canvas');
   const renderer = makeRenderer(canvas, { antialias: false });
   const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
-  const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2));
-  const scene = new THREE.Scene();
-  scene.add(quad);
+  const quadScene = new THREE.Scene(), splatScene = new THREE.Scene();
+  const view = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: VIEW, depthTest: false,
+    uniforms: { uD: { value: null }, uFloor: { value: null }, uTexel: { value: new THREE.Vector2() }, uRes: { value: new THREE.Vector2() }, uTime: { value: 0 } } });
+  quadScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), view));
+  const splat = new THREE.ShaderMaterial({ vertexShader: SPLAT_V, fragmentShader: SPLAT_F, transparent: true, depthTest: false, depthWrite: false,
+    blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
+    uniforms: { uGrid: { value: new THREE.Vector2(1, 1) }, uSize: { value: 8 } } });
+  const geo = new THREE.BufferGeometry();
+  const points = new THREE.Points(geo, splat);
+  points.frustumCulled = false;
+  splatScene.add(points);
+  let field = null;
 
-  const drops = Array.from({ length: MAX_DROPS }, () => new THREE.Vector4());
-  const sim = new THREE.ShaderMaterial({
-    vertexShader: VERT, fragmentShader: SIM,
-    uniforms: { uPrev: { value: null }, uTexel: { value: new THREE.Vector2() }, uAspect: { value: 1 }, uCount: { value: 0 }, uDrops: { value: drops } },
-  });
-  const normals = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: NORMALS, uniforms: { uH: { value: null }, uTexel: sim.uniforms.uTexel } });
-  const view = new THREE.ShaderMaterial({
-    vertexShader: VERT, fragmentShader: VIEW,
-    uniforms: { uN: { value: null }, uFloor: { value: null }, uRes: { value: new THREE.Vector2() }, uTime: { value: 0 }, uAmbient: { value: 1 }, uAspect: { value: 1 } },
-  });
-
-  let a, b, nrm, aspect = 1;
+  // the simulation, off the main thread
+  const worker = new Worker(new URL('./mpm-worker.js', import.meta.url));
+  const coarse = matchMedia('(pointer: coarse)').matches || innerWidth < 820;
+  const COUNT = coarse ? 4000 : 7000;
+  let gw = 0, gh = 0, n = 0, busy = false, state = null, spare = null, aspect0 = 0, impact = 0, base = 0.1, lastSlam = 0;
+  let occ = new Uint16Array(1); // particles per cell, rebuilt each frame: is there water under this finger?
+  worker.onmessage = ({ data }) => {
+    if (data.count !== undefined) { n = data.count; busy = false; return; }
+    busy = false;
+    spare = state; state = data.out;
+    impact = data.impact;
+    geo.setAttribute('state', new THREE.BufferAttribute(state, 4));
+    geo.setDrawRange(0, n);
+    occ.fill(0);
+    for (let p = 0; p < n; p++) occ[(state[p * 4 + 1] | 0) * gw + (state[p * 4] | 0)]++;
+  };
   function layout() {
-    const w = canvas.clientWidth, h = canvas.clientHeight;
-    aspect = w / h;
-    // one simulation cell per ~2.5 CSS px: ripples travel at a speed that feels physical on any screen
-    const sw = Math.min(760, Math.ceil(w / 2.5)), sh = Math.max(2, Math.round(sw / aspect));
-    a?.dispose(); b?.dispose(); nrm?.dispose();
-    const opts = { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false };
-    a = new THREE.WebGLRenderTarget(sw, sh, opts);
-    b = new THREE.WebGLRenderTarget(sw, sh, opts);
-    nrm = new THREE.WebGLRenderTarget(sw, sh, opts);
-    sim.uniforms.uTexel.value.set(1 / sw, 1 / sh);
-    sim.uniforms.uAspect.value = view.uniforms.uAspect.value = aspect;
+    const w = canvas.clientWidth, h = canvas.clientHeight, a = w / h;
     view.uniforms.uRes.value.set(w, h);
     view.uniforms.uFloor.value?.dispose();
     view.uniforms.uFloor.value = drawFloor(w, h);
+    const pr = renderer.getPixelRatio(), fw = Math.round(w * pr * 0.5), fh = Math.round(h * pr * 0.5);
+    field?.dispose();
+    field = new THREE.WebGLRenderTarget(fw, fh, { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false });
+    view.uniforms.uTexel.value.set(1 / fw, 1 / fh);
+    if (!aspect0 || Math.abs(a / aspect0 - 1) > 0.15) { // a new tank only when the shape really changes (not for a phone's URL bar)
+      aspect0 = a;
+      const cells = COUNT * 0.66;
+      gw = Math.round(Math.sqrt(cells * a)); gh = Math.round(cells / gw);
+      occ = new Uint16Array(gw * gh);
+      state = spare = null; busy = true;
+      worker.postMessage({ init: { w: gw, h: gh, count: COUNT, fill: 0.4 } });
+    }
+    splat.uniforms.uGrid.value.set(gw, gh);
+    splat.uniforms.uSize.value = (2 * BLOB * fw) / gw;
   }
-  let dirty = true;
-  document.fonts?.ready.then(() => (dirty = true));
+  const wetAt = (gx, gy) => { let k = 0; for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) k += occ[clamp((gy | 0) + j, 0, gh - 1) * gw + clamp((gx | 0) + i, 0, gw - 1)] || 0; return k / 100; };
 
-  // queue of drops for the next simulation step
-  let count = 0;
-  const addDrop = (x, y, radius, strength) => { if (count < MAX_DROPS) drops[count++].set(x, 1 - y, radius, strength); };
-  const splash = c => {
-    if (c.ui) return;
-    addDrop(c.nx, c.ny, clamp(0.025 + c.size / canvas.clientHeight, 0.025, 0.08), -(0.35 + c.pressure * 0.9));
-    const s = Math.min(1, 0.15 + c.pressure * 0.6 + c.size / 60);
-    effect(s > 0.6 ? 'splash' : 'plip', s, c.type);
-  };
-  const contacts = trackPointers(section, { surface: SURFACES.water, down: splash });
-  const last = new Map();
-  canvas.addEventListener('keydown', e => {
-    if (e.key === ' ' || e.key === 'Enter') { rain = 1.2; e.preventDefault(); }
+  // gravity: the phone's own (tilt and shake slosh the water), else arrow keys, the right stick, or a slow rocking
+  const G = 0.3, grav = { x: 0, y: -G };
+  let motion = null, keys = { x: 0, y: 0 }, idle = 0, shake = 0;
+  addEventListener('devicemotion', e => {
+    const a = e.accelerationIncludingGravity;
+    if (a?.x == null) return;
+    const ang = ((screen.orientation?.angle ?? window.orientation ?? 0) * Math.PI) / 180, c = Math.cos(ang), s = Math.sin(ang);
+    const x = -a.x, y = -a.y; // gravity is the opposite of what the sensor feels holding the phone up
+    motion = { x: (x * c + y * s) / 9.81, y: (-x * s + y * c) / 9.81 };
   });
-  let rain = 0, idle = 0;
+  section.addEventListener('keydown', e => {
+    const k = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[e.key];
+    if (k) { keys = { x: k[0], y: k[1] }; e.preventDefault(); }
+    if (e.key === ' ') { shake = 1; e.preventDefault(); }
+    if (e.key === 'r' || e.key === 'R') { aspect0 = 0; layout(); }
+  });
+  section.addEventListener('keyup', () => (keys = { x: 0, y: 0 }));
+
+  // hands in the water: each contact stirs and displaces it, and you feel water only where there is water
+  const prev = new Map();
+  const toGrid = c => [c.nx * gw, (1 - c.ny) * gh];
+  const contacts = trackPointers(section, {
+    surface: c => { const [x, y] = toGrid(c); return wetAt(x, y) > 0.3 ? SURFACES.water : SURFACES.glass; },
+    down: c => {
+      if (c.ui) return;
+      const [x, y] = toGrid(c), wet = wetAt(x, y);
+      effect(wet > 0.3 ? 'plip' : 'press', 0.3 + c.pressure * 0.5, c.type);
+    },
+  });
 
   return {
     frame(t, dt) {
-      if (fit(renderer) || dirty) { layout(); dirty = false; }
-      // wakes: interpolate along each contact's path since the last frame so fast strokes stay continuous
+      if (fit(renderer) || !field) layout();
+      if (!field) return;
+      // gravity for this frame
+      const auto = !motion && !keys.x && !keys.y && !(pad.orbit === section && (pad.rx || pad.ry));
+      idle = contacts.size || !auto ? 0 : idle + dt;
+      let tx = 0, ty = -1;
+      if (motion) { tx = motion.x; ty = motion.y; }
+      else if (keys.x || keys.y) { tx = keys.x * 0.8; ty = -1 + keys.y * 1.4; }
+      else if (pad.orbit === section && (pad.rx || pad.ry)) { tx = pad.rx; ty = -1 - pad.ry * 1.4; }
+      else if (!reduced && idle > 3) { tx = Math.sin(t * 0.6) * 0.32; } // left alone on a desktop, the tank rocks gently
+      if (shake > 0) { ty += 2.2 * shake; tx += Math.sin(t * 40) * shake; shake = Math.max(0, shake - dt * 4); }
+      grav.x = damp(grav.x, tx * G, motion ? 30 : 6, dt); grav.y = damp(grav.y, ty * G, motion ? 30 : 6, dt);
+      if (pad.orbit === section && pad.hits[3]) shake = 1; // Y: shake the tank
+
+      // pointers → stirring paddles (grid units; velocities per frame)
+      const pointers = [];
       for (const c of contacts.values()) {
-        const p = last.get(c.id);
-        if (p && p.run === c.run) { // a pen lifted and set down elsewhere starts a new run: no wake joins the two
-          const dx = (c.nx - p.x) * aspect, dy = c.ny - p.y, dist = Math.hypot(dx, dy);
-          const steps = Math.min(6, Math.ceil(dist / 0.012));
-          const s = Math.min(dist * (c.down ? 7 : 3.5), c.down ? 0.5 : 0.12) * (c.down ? 0.6 + c.pressure : 1) / Math.max(steps, 1);
-          for (let i = 1; i <= steps; i++) addDrop(p.x + (c.nx - p.x) * (i / steps), p.y + (c.ny - p.y) * (i / steps), c.down ? 0.022 : 0.016, -s);
-        }
-        last.set(c.id, { x: c.nx, y: c.ny, run: c.run });
+        const [x, y] = toGrid(c), p = prev.get(c.id);
+        prev.set(c.id, { x, y, run: c.run });
+        if (!c.down || c.ui || !p || p.run !== c.run) continue;
+        const r = clamp(3 + c.pressure * 4 + (c.size || 0) / 6, 3, 9);
+        pointers.push({ x, y, vx: clamp((x - p.x) / Math.max(dt * 60, 0.5), -6, 6), vy: clamp((y - p.y) / Math.max(dt * 60, 0.5), -6, 6), r, s: 0.18 + c.pressure * 0.2, push: 0.12 });
       }
-      for (const id of last.keys()) if (!contacts.has(id)) last.delete(id);
+      for (const id of prev.keys()) if (!contacts.has(id)) prev.delete(id);
+      if (!busy && n) { busy = true; worker.postMessage({ gx: grav.x, gy: grav.y, pointers, buf: spare }, spare ? [spare.buffer] : []); spare = null; }
 
-      // rain when nobody is touching (or on Space)
-      idle = contacts.size ? 0 : idle + dt;
-      rain = Math.max(0, rain - dt);
-      const asked = rain > 0 && Math.random() < 0.5;
-      if (asked || (!reduced && idle > 3 && Math.random() < dt * 1.6)) {
-        const s = Math.random();
-        if (asked) effect('drip', 0.25 + s * 0.6, undefined, true); // rain you asked for ticks as each drop lands (idle rain stays quiet)
-        addDrop(Math.random(), Math.random(), 0.01 + s * 0.02, -(0.15 + s * 0.3));
+      // what the walls stopped this frame, felt as the water slams into them
+      base = damp(base, Math.min(impact, base * 3), 1.5, dt);
+      const slam = impact - base * 1.6;
+      if (slam > 0.12 && t - lastSlam > 0.14) {
+        lastSlam = t;
+        const s = clamp(slam / 1.2, 0, 1), who = pad.connected && pad.orbit === section ? 'gamepad' : motion ? 'touch' : undefined;
+        if (who === 'gamepad') rumble(0.2 + s * 0.7, 60 + s * 140);
+        else if (who) effect(s > 0.5 ? 'splash' : 'plip', s, who);
       }
 
-      // 2 steps at 60 Hz, scaled so 120 Hz screens don't run the water faster
-      const steps = clamp(Math.round(dt * 120), 1, 4);
+      if (!state) return;
+      renderer.setRenderTarget(field);
+      renderer.setClearColor(0x000000, 0);
+      renderer.clear();
+      renderer.render(splatScene, camera);
       renderer.setRenderTarget(null);
-      quad.material = sim;
-      for (let i = 0; i < steps; i++) {
-        sim.uniforms.uCount.value = i === 0 ? count : 0;
-        sim.uniforms.uPrev.value = a.texture;
-        renderer.setRenderTarget(b);
-        renderer.render(scene, camera);
-        [a, b] = [b, a];
-      }
-      count = 0;
-      quad.material = normals;
-      normals.uniforms.uH.value = a.texture;
-      renderer.setRenderTarget(nrm);
-      renderer.render(scene, camera);
-      renderer.setRenderTarget(null);
-      quad.material = view;
-      view.uniforms.uN.value = nrm.texture;
+      view.uniforms.uD.value = field.texture;
       view.uniforms.uTime.value = t;
-      view.uniforms.uAmbient.value = reduced ? 0 : 1;
-      renderer.render(scene, camera);
+      renderer.render(quadScene, camera);
     },
   };
 }
@@ -206,9 +228,9 @@ function drawFloor(w, h) {
   ctx.font = `${Math.max(10, tile * 0.24)}px "JetBrains Mono", ui-monospace, monospace`;
   ctx.fillStyle = 'rgba(16,18,22,.55)';
   ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
-  ctx.fillText('∂²h/∂t² = c²∇²h', tile * 0.6, tile * 1.1);
+  ctx.fillText('MLS-MPM · ρ = Σ wᵢⱼ mₚ', tile * 0.6, tile * 1.1);
   ctx.textAlign = 'right';
-  ctx.fillText('HALF-FLOAT · 120 STEPS/S', w - tile * 0.6, tile * 1.1);
+  ctx.fillText('300 STEPS/S · WORKER', w - tile * 0.6, tile * 1.1);
   const tex = new THREE.CanvasTexture(c);
   tex.minFilter = THREE.LinearFilter;
   tex.generateMipmaps = false;

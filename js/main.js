@@ -5,7 +5,7 @@ import { pollPad, pad, current, toggleFullscreen } from './pad.js';
 import { liquidGlass, droplet } from './liquidglass.js';
 import { prism } from './prism.js';
 import { liquid } from './liquid.js';
-import { pool } from './pool.js';
+import { sandbox } from './sandbox.js';
 import { bubbles } from './bubbles.js';
 import { fluid } from './fluid.js';
 import { glass } from './glass.js';
@@ -24,7 +24,7 @@ const start = (el, init) => {
   }
 };
 const seen = new IntersectionObserver(es => es.forEach(e => e.target.demo && (e.target.demo.visible = e.isIntersecting)), { rootMargin: '120px' });
-const inits = { prism, liquid, pool, bubbles, ink: fluid, glass, field, input: ink };
+const inits = { prism, liquid, sandbox, bubbles, ink: fluid, glass, field, input: ink };
 // build each stage about a screen ahead of arrival, so shader compiles never land mid-scroll
 const near = new IntersectionObserver(es => es.forEach(e => {
   if (!e.isIntersecting) return;
@@ -104,7 +104,6 @@ for (const input of panel?.querySelectorAll('input[name]') || []) {
     if (input.type === 'range') { input.style.setProperty('--fill', `${((input.value - input.min) / (input.max - input.min)) * 100}%`); effect('click', 0.6, pad.connected ? 'gamepad' : 'touch'); }
     if (input.name === 'quality') applyQuality();
     if (input.name === 'haptics' && input.checked) { effect('click', 0.6); effect('click', 0.6, 'gamepad'); } // a taste of what you turned on
-    if (input.name === 'sound') syncSound();
   });
 }
 
@@ -140,12 +139,3 @@ document.getElementById('buzz-test')?.addEventListener('click', () => {
     : 'Blocked by the browser. Tap the page once, then try again.';
 });
 
-// Sound: the speaker in the nav and the switch in Settings are the same setting
-const speaker = document.querySelector('.snd');
-function syncSound() {
-  speaker?.setAttribute('aria-pressed', prefs.sound);
-  const sw = panel?.querySelector('input[name=sound]');
-  if (sw) sw.checked = prefs.sound;
-}
-speaker?.addEventListener('click', () => { setPref('sound', !prefs.sound); syncSound(); if (prefs.sound) effect('plip', 0.6, undefined); });
-syncSound();

@@ -137,7 +137,7 @@ html.clear-glass .refract { -webkit-backdrop-filter: blur(0.4px) var(--refract) 
 @media (max-aspect-ratio: 9/10) {
   .hero .overlay { max-width: none; padding-bottom: 72px; }
   .hero h1 { font-size: clamp(3rem, 14vw, 6rem); }
-  .hero .hint, .hero .eyebrow, #pool .hint { display: none; }
+  .hero .hint, .hero .eyebrow, #sandbox .hint { display: none; }
 }
 
 #liquid { display: flex; align-items: flex-end; }
@@ -152,9 +152,10 @@ html.clear-glass .refract { -webkit-backdrop-filter: blur(0.4px) var(--refract) 
 
 .dark { background: var(--night); color: #e9ecef; }
 #bubbles { background: #07090c; }
-#pool { background: var(--paper); }
-#pool .overlay, #ink .overlay { max-width: min(34rem, 100%); }
-#pool .overlay p:not(.eyebrow):not(.hint), #ink .overlay p:not(.eyebrow):not(.hint) { color: var(--ink-2); max-width: 40ch; margin-top: 1.2rem; }
+#sandbox { background: #e9ecef; }
+#sandbox .seg { margin-top: 1.1rem; margin-right: 6px; display: inline-flex; }
+#sandbox .overlay, #ink .overlay { max-width: min(34rem, 100%); }
+#sandbox .overlay p:not(.eyebrow):not(.hint), #ink .overlay p:not(.eyebrow):not(.hint) { color: var(--ink-2); max-width: 40ch; margin-top: 1.2rem; }
 #ink.dark .overlay p:not(.eyebrow):not(.hint) { color: #b9bec6; }
 #ink { background: #f3f4f1; transition: background .6s; }
 #ink.dark { background: #050608; }
@@ -298,10 +299,6 @@ footer .big { font: clamp(2rem, 4.4vw, 4rem)/1.02 var(--serif); color: #f1f2f4; 
 /* ——— Settings ——— */
 .gear { display: grid; place-items: center; width: 34px; height: 34px; flex: none; border: 0; border-radius: 50%; background: transparent; color: var(--ink-2); cursor: pointer; transition: background .25s, rotate .6s var(--ease); }
 .gear:hover { background: rgb(16 18 22 / 0.07); rotate: 60deg; }
-.snd:hover { rotate: 0deg; }
-.snd .waves, .snd[aria-pressed="true"] .mute { display: none; }
-.snd[aria-pressed="true"] .waves { display: inline; }
-.snd[aria-pressed="true"] { color: var(--ink); background: rgb(16 18 22 / 0.07); }
 .settings { position: fixed; inset: 72px 12px auto auto; margin: 0; width: min(340px, calc(100vw - 24px)); padding: 20px 22px; border-radius: 24px; color: var(--ink); background-color: rgb(246 247 248 / 0.72); }
 .settings .eyebrow { margin-bottom: 0.8rem; }
 .settings fieldset { border: 0; margin: 0 0 14px; padding: 0; display: flex; flex-wrap: wrap; gap: 4px; }
