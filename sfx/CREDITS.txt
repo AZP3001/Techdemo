@@ -1,0 +1,9 @@
+Sound recordings in sprite.ogg / sprite.wav, all CC0 (public domain), from OpenGameArt.org.
+Trimmed, faded and normalised; nothing else changed.
+
+- Water drops: "Water Drops" — https://opengameart.org/content/water-drops
+- Splashes, water loop, bubble: "40 CC0 water / splash / slime SFX" by rubberduck — https://opengameart.org/content/40-cc0-water-splash-slime-sfx
+- Hits: "75 CC0 breaking / falling / hit sfx" by rubberduck — https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx
+- Bubbles: "Bubble Sound Effects" — https://opengameart.org/content/bubble-sound-effects
+- Pop: "bubbles 'pop'" — https://opengameart.org/content/bubbles-pop
+- Clicks, ticks, glass clinks: "Interface Sounds" by Kenney — https://opengameart.org/content/interface-sounds
